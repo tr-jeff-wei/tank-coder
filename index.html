@@ -290,6 +290,9 @@ button:disabled{opacity:.45;cursor:not-allowed}
   font-family:"JetBrains Mono",monospace;font-size:13px;font-weight:600;
 }
 .varChip b{color:#7ee8fa}
+.varChip.word{font-size:16.5px;padding:6px 13px;background:#3d2b63;color:#ffe9a8;box-shadow:0 0 0 2px #ffb703 inset}
+.varChip.word b{color:#ff9ecb}
+.cipherSlots{font-family:"JetBrains Mono",monospace;letter-spacing:.18em}
 .log{
   margin-top:9px;background:var(--panel2);border:1px solid var(--line);border-radius:13px;
   padding:10px 13px;font-size:13.5px;line-height:1.65;min-height:46px;color:var(--ink);
@@ -376,7 +379,7 @@ details.cmds summary{
           <div class="flagBadge">⚑</div>
           <div>
             <h1>新手練習場</h1>
-            <p>開著裝甲車到處逛逛，靠近旗子接任務。完成 6 支旗子進入「攔截補給線」，依序完成攔截、護送、掃雷，就能挑戰「燃料補給」。</p>
+            <p>開著裝甲車到處逛逛，靠近旗子接任務。完成 6 支旗子進入「攔截補給線」，依序完成攔截、護送、掃雷、燃料補給，最後破譯敵軍密碼、打開基地大門。</p>
           </div>
         </div>
         <div class="nearestBox">
@@ -391,6 +394,7 @@ details.cmds summary{
         <button class="btn btnRun enterBtn" id="enterEscortBtn" style="display:none">進入第三張地圖：護送補給車 →</button>
         <button class="btn btnRun enterBtn" id="enterMinesBtn" style="display:none">進入第四張地圖：夜間掃雷 →</button>
         <button class="btn btnRun enterBtn" id="enterFuelBtn" style="display:none">進入第五張地圖：燃料補給 →</button>
+        <button class="btn btnRun enterBtn" id="enterCipherBtn" style="display:none">進入第六張地圖：密碼破譯 →</button>
         <ul class="driveTips">
           <li><span><b>開車</b>　<span class="kbd">↑</span> 前進　<span class="kbd">↓</span> 後退　<span class="kbd">←</span> 左轉 90°　<span class="kbd">→</span> 右轉 90°（或 <span class="kbd">W</span><span class="kbd">A</span><span class="kbd">S</span><span class="kbd">D</span>，也可以按地圖右下角的按鈕）</span></li>
           <li><span><b>看遠方</b>　拖曳地圖，或點上方旗子編號偷看它在哪裡</span></li>
@@ -470,6 +474,8 @@ details.cmds summary{
           <div><code>refuel()</code> <span>在補給站加滿油</span></div>
           <div><code>at_station()</code> <span>在補給站嗎？</span></div>
           <div><code>fuel_left()</code> <span>油箱還剩幾格？</span></div>
+          <div><code>open_gate(word)</code> <span>用暗號開門</span></div>
+          <div><code>gate_open()</code> <span>大門開了嗎？</span></div>
         </div>
       </details>
       </div>
@@ -581,7 +587,7 @@ var EXTRA_PONDS=[[20,2,25,4],[7,2,10,3],[45,18,47,20],[14,4,16,5]];
    （move / fire / wait / pass…），敵軍就沿路線前進一格；任何一輛抵達基地
    就算攔截失敗，全部打掉才算完成。自由駕駛時敵軍不會前進，按「執行」才開始。 */
 var currentMap="training";   /* training=新手練習場，intercept=攔截補給線，escort=護送補給車 */
-var interceptDone=false,escortDone=false,minesDone=false,fuelDone=false;
+var interceptDone=false,escortDone=false,minesDone=false,fuelDone=false,cipherDone=false;
 var MAP2={w:26,h:17};
 var BASE2=[24,12];          /* 敵軍基地 */
 var ROUTE2=[];
@@ -614,8 +620,8 @@ var INTERCEPT={
   hint:"把 <code>pass</code> 換成 <code>fire()</code> 就會開火。裝甲補給車有 2 點血、要打兩下，它還在射程內時，迴圈下一圈會再打一次。",
   solution:"while enemies_left() > 0:\n    if enemy_ahead():\n        fire()\n    else:\n        wait()\n"
 };
-function getMission(i){return i===6?INTERCEPT:i===7?ESCORT:i===8?MINES:i===9?FUEL:WORLD_MISSIONS[i];}
-function curDims(){return currentMap==="intercept"?MAP2:currentMap==="escort"?MAP3:currentMap==="mines"?MAP4:currentMap==="fuel"?MAP5:WORLD;}
+function getMission(i){return i===6?INTERCEPT:i===7?ESCORT:i===8?MINES:i===9?FUEL:i===10?CIPHER:WORLD_MISSIONS[i];}
+function curDims(){return currentMap==="intercept"?MAP2:currentMap==="escort"?MAP3:currentMap==="mines"?MAP4:currentMap==="fuel"?MAP5:currentMap==="cipher"?MAP6:WORLD;}
 function interceptState(){
   return{x:INTERCEPT.start[0],y:INTERCEPT.start[1],dir:INTERCEPT.dir,hp:3,
     enemies:CONVOY.map(function(c,j){
@@ -864,6 +870,88 @@ function buildFuelMap(){
   return{road:road,water:water,block:block,decor:decor};
 }
 
+
+/* ================= 第六張地圖：密碼破譯 =================
+   完成燃料補給後解鎖。黃昏時分，裝甲車開到敵軍基地大門前，截獲密文 KHOOR：
+   每個字母都往後移了 3 位（K 其實是 H）。玩家用 for ch in code: 逐字處理，
+   用 alpha.index(ch) 查字母位置、往回移 3 位，再用字串加法 word = word + ...
+   一個字一個字接回明文，最後 open_gate(word) 用暗號開門。
+   解對大門打開（還可以開進基地）；解錯大門不開，改好程式重跑即可。
+   地圖上有密文看板（解出的字會即時出現在看板上）和密碼對照表。 */
+var MAP6={w:26,h:17};
+var BASE6=[24,8];           /* 敵軍基地（大門後方） */
+var GATE6=[22,8];           /* 基地大門 */
+var GATE_FRONT=[20,8];      /* 大門正前方：站在這裡輸入暗號 */
+var CIPHER_BOARD=[17,4];    /* 密文看板 */
+var ALPHA_BOARD=[17,12];    /* 密碼對照表 */
+var CIPHER={
+  idx:10,isCipher:true,title:"密碼破譯",color:"#6c4ab6",
+  desc:"截獲敵軍密文 KHOOR：每個字母都往後移了 3 位。用 for 迴圈逐字往回移 3 位，拼出暗號，再用 open_gate(word) 開門！",
+  tags:["for + 字串","alpha.index()","字串相加","open_gate()"],
+  need:[[/for\s+\w+\s+in\s+code/,"for ch in code"],
+        [/([A-Za-z_]\w*)\s*=\s*\1\s*\+|([A-Za-z_]\w*)\s*\+=/,"字串相加 word = word + …"],
+        [/open_gate\s*\(/,"open_gate(word)"]],
+  par:9,start:[14,8],dir:0,goal:[22,8],
+  enemies:[],items:[],crates:[],
+  obj:{gate:true},
+  starter:"# 先開到敵軍基地大門前\nfor i in range(6):\n    move()\n\n# 截獲的密文：每個字母都往後移了 3 位\ncode = \"KHOOR\"\nalpha = \"ABCDEFGHIJKLMNOPQRSTUVWXYZ\"\nword = \"\"\n\nfor ch in code:\n    i = alpha.index(ch)\n    pass  # 把往回移 3 位的字母接上 word\n\nopen_gate(word)\n",
+  hint:"<code>alpha.index(ch)</code> 查出字母在字母表的位置，再往回移 3 位就是 <code>alpha[i - 3]</code>。把 <code>pass</code> 換成 <code>word = word + alpha[i - 3]</code>，明文就會一個字一個字接起來。例：K 的位置是 10，往回 3 位是 7，也就是 H。",
+  solution:"# 先開到敵軍基地大門前\nfor i in range(6):\n    move()\n\n# 截獲的密文：每個字母都往後移了 3 位\ncode = \"KHOOR\"\nalpha = \"ABCDEFGHIJKLMNOPQRSTUVWXYZ\"\nword = \"\"\n\nfor ch in code:\n    i = alpha.index(ch)\n    word = word + alpha[i - 3]\n\nopen_gate(word)\n\n# 大門開了，開進基地！\nfor i in range(2):\n    move()\n"
+};
+function cipherState(){
+  return{x:CIPHER.start[0],y:CIPHER.start[1],dir:CIPHER.dir,hp:3,
+    enemies:[],items:[],crates:[],friendlies:[],mines:[],
+    gateOpen:false,gateTried:false,decoded:"",wrongTries:0,
+    collected:0,kills:0,clears:0,bumps:0,actions:0,dead:false,escaped:0,failed:false};
+}
+function buildCipherMap(){
+  var road={},water={},block={},decor={};
+  for(var x=0;x<=23;x++)road[key(x,8)]=1;
+  [[3,3,5,4],[8,12,10,13],[19,2,20,3]].forEach(function(pd){
+    for(var px=pd[0];px<=pd[2];px++)for(var py=pd[1];py<=pd[3];py++)water[key(px,py)]=1;
+  });
+  var reserved={};
+  [[14,8],[20,8],[21,8],[22,8],[23,8],[24,8],
+   CIPHER_BOARD,ALPHA_BOARD].forEach(function(cell){
+    reserved[key(cell[0],cell[1])]=1;
+  });
+  /* 基地圍牆（大門在中間） */
+  for(var wy=3;wy<=13;wy++){
+    if(wy===8)continue;
+    decor[key(22,wy)]="wall";block[key(22,wy)]="wall";
+    reserved[key(22,wy)]=1;
+  }
+  /* 看板周圍清空，避免樹木遮住看板文字 */
+  [CIPHER_BOARD,ALPHA_BOARD].forEach(function(bd){
+    for(var bx=bd[0]-1;bx<=bd[0]+1;bx++)
+      for(var by=bd[1]-1;by<=bd[1]+1;by++)reserved[key(bx,by)]=1;
+  });
+  block[key(GATE6[0],GATE6[1])]="gate";
+  block[key(CIPHER_BOARD[0],CIPHER_BOARD[1])]="board";
+  block[key(ALPHA_BOARD[0],ALPHA_BOARD[1])]="board";
+  var rnd=mulberry(20261217);
+  for(var gx=0;gx<MAP6.w;gx++)for(var gy=0;gy<MAP6.h;gy++){
+    var k=key(gx,gy);
+    if(road[k]||water[k]||reserved[k])continue;
+    if(gx>22)continue;   /* 圍牆後方是基地內部，保持空曠 */
+    var nearRoad=road[key(gx+1,gy)]||road[key(gx-1,gy)]||road[key(gx,gy+1)]||road[key(gx,gy-1)];
+    var r=rnd();
+    var border=(gx===0||gy===0||gx===MAP6.w-1||gy===MAP6.h-1);
+    if(border&&r<0.5&&!nearRoad){decor[k]="tree";block[k]="tree";continue;}
+    if(r<0.09){if(!nearRoad){decor[k]="tree";block[k]="tree";}else if(r<0.03)decor[k]="flower";}
+    else if(r<0.12){decor[k]="rock";block[k]="rock";}
+    else if(r<0.135&&!nearRoad){decor[k]="house";block[k]="house";}
+    else if(r<0.17){decor[k]="flower";}
+  }
+  Object.keys(water).forEach(function(k){block[k]="water";});
+  /* 大門兩側的沙包掩體 */
+  [[20,6],[20,10]].forEach(function(cell){
+    decor[key(cell[0],cell[1])]="sandbag";block[key(cell[0],cell[1])]="sandbag";
+  });
+  block[key(BASE6[0],BASE6[1])]="base";
+  return{road:road,water:water,block:block,decor:decor};
+}
+
 /* ================= 地圖建立 ================= */
 function mulberry(seed){return function(){seed|=0;seed=seed+0x6D2B79F5|0;var t=Math.imul(seed^seed>>>15,1|seed);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 function key(x,y){return x+","+y}
@@ -939,6 +1027,7 @@ function missionState(idx,baseView){
   if(idx===7)return escortState();
   if(idx===8)return minesState();
   if(idx===9)return fuelState();
+  if(idx===10)return cipherState();
   var m=WORLD_MISSIONS[idx],ent=allEntities(idx,baseView);
   return{x:m.start[0],y:m.start[1],dir:m.dir,hp:3,
     enemies:ent.enemies,items:ent.items,crates:ent.crates,friendlies:[],mines:[],
@@ -1172,6 +1261,17 @@ function snapshotVars(){
 }
 function pushStep(type,line,msg,extra){
   if(SIM.steps.length>=320)throw new PyError(line,"程式跑太久了，可能有無限迴圈！檢查 while 的條件會不會變成 False");
+  /* 密碼破譯：把正在拼的明文字串同步到地圖狀態，看板與 HUD 才能一個字一個字長出來 */
+  if(SIM.mission.isCipher){
+    var cand="";
+    if(typeof SIM.env.word==="string")cand=SIM.env.word;
+    else Object.keys(SIM.env).forEach(function(k){
+      var v=SIM.env[k];
+      if(typeof v==="string"&&k!=="code"&&k!=="alpha"&&k!=="ch"&&v.length>cand.length&&v.length<=12)cand=v;
+    });
+    if(cand)SIM.state.decoded=cand;
+    else if(typeof SIM.env.word==="string"&&!SIM.state.gateTried)SIM.state.decoded=SIM.env.word;
+  }
   var s={type:type,line:line,msg:msg||"",after:clone(SIM.state),vars:snapshotVars()};
   if(extra)Object.keys(extra).forEach(function(k){s[k]=extra[k];});
   SIM.steps.push(s);
@@ -1186,6 +1286,7 @@ function worldBlocker(st,x,y){
   if(c)return"crate";
   var f=(st.friendlies||[]).filter(function(t){return t.hp>0&&t.x===x&&t.y===y})[0];
   if(f)return"convoy";
+  if(currentMap==="cipher"&&x===GATE6[0]&&y===GATE6[1]&&st.gateOpen)return null;
   return curMap.block[key(x,y)]||null;
 }
 function cellBlocker(st,x,y){return worldBlocker(st,x,y);}
@@ -1290,8 +1391,8 @@ function finishActionStep(type,line,msg,extra){
   }else if(ev2&&ev2.allArrived)msg+=" 補給車隊抵達基地了！";
   return pushStep(type,line,msg,extra);
 }
-var ACTION_NAMES=["move","turn_left","turn_right","fire","collect","clear","scan","wait","refuel"];
-function doAction(name,line){
+var ACTION_NAMES=["move","turn_left","turn_right","fire","collect","clear","scan","wait","refuel","open_gate"];
+function doAction(name,line,args){
   var st=SIM.state,m=SIM.mission;
   st.actions++;
   if(name==="move"){
@@ -1304,7 +1405,8 @@ function doAction(name,line){
     if(b){
       st.bumps++;
       var why=b==="crate"?"障礙箱擋住了，先用 clear() 清除":b==="enemy"?"敵人擋住了，先用 fire() 射擊":
-              b==="convoy"?"前面是補給車，別撞到它":b==="water"?"前面是水，開不過去":
+              b==="convoy"?"前面是補給車，別撞到它":b==="gate"?"大門還關著，先破譯密碼用 open_gate(word) 開門":
+              b==="wall"?"前面是基地圍牆":b==="board"?"前面是看板":b==="water"?"前面是水，開不過去":
               b==="edge"?"到地圖邊緣了":"前面被擋住了";
       finishActionStep("bump",line,"撞到了！"+why,{from:[st.x,st.y],to:p});
       return null;
@@ -1329,7 +1431,7 @@ function doAction(name,line){
       else moveMsg="向"+DIR_NAMES[st.dir]+"前進一格，燃料剩下 "+st.fuel+" 格";
     }
     finishActionStep("move",line,moveMsg,{from:from,to:[st.x,st.y]});
-    if(!st.dead&&!SIM.mission.isIntercept&&!SIM.mission.isEscort&&!SIM.mission.isMines&&!SIM.mission.isFuel)enemyRetaliate(line);
+    if(!st.dead&&!SIM.mission.isIntercept&&!SIM.mission.isEscort&&!SIM.mission.isMines&&!SIM.mission.isFuel&&!SIM.mission.isCipher)enemyRetaliate(line);
     /* 攔截的補給車只顧趕路；護送的埋伏敵軍攻擊補給車，不攻擊玩家 */
     return null;
   }
@@ -1406,6 +1508,26 @@ function doAction(name,line){
       {at:best?[best.x,best.y]:null});
     return best?bestD:-1;
   }
+  if(name==="open_gate"){
+    if(!args||!args.length)
+      throw new PyError(line,"open_gate() 裡面要放解出的暗號，例如 open_gate(word)");
+    var word=String(args[0]==null?"":args[0]);
+    st.gateTried=true;st.decoded=word;
+    var nearGate=Math.abs(st.x-GATE_FRONT[0])+Math.abs(st.y-GATE_FRONT[1])<=2;
+    if(word==="HELLO"&&nearGate){
+      st.gateOpen=true;
+      finishActionStep("gateOpen",line,"暗號「"+word+"」正確！敵軍基地大門打開了！",{at:GATE6.slice()});
+    }else if(word==="HELLO"){
+      st.bumps++;
+      finishActionStep("gateLocked",line,"暗號對了，但要先開到大門正前方，才能輸入暗號開門",
+        {at:GATE6.slice()});
+    }else{
+      st.wrongTries=(st.wrongTries||0)+1;st.bumps++;
+      finishActionStep("gateLocked",line,"暗號「"+(word||"（空的）")+"」不對，大門紋絲不動…檢查每個字母是不是都往回移了 3 位",
+        {at:GATE6.slice()});
+    }
+    return st.gateOpen;
+  }
   if(name==="wait"){finishActionStep("wait",line,m.isIntercept?"原地等待，盯著補給路線…":m.isEscort?"原地等待，補給車繼續前進…":"原地等待",{});return null;}
   return null;
 }
@@ -1413,6 +1535,13 @@ function evalCall(node,line){
   var args=node.args.map(function(a){return evalExpr(a,line)});
   if(node.fn.k==="attr"){
     var obj=evalExpr(node.fn.obj,line),meth=node.fn.name;
+    if(meth==="index"){
+      if(typeof obj!=="string"&&!Array.isArray(obj))
+        throw new PyError(line,"只有字串或清單可以用 .index()");
+      var pos=obj.indexOf(args[0]);
+      if(pos<0)throw new PyError(line,"找不到「"+pyStr(args[0])+"」，檢查字母有沒有寫對");
+      return pos;
+    }
     if(!Array.isArray(obj))throw new PyError(line,"只有清單可以用 ."+meth+"()");
     if(meth==="append"){obj.push(args[0]);return null;}
     if(meth==="pop"){if(!obj.length)throw new PyError(line,"清單是空的，不能 pop");return obj.pop();}
@@ -1421,11 +1550,11 @@ function evalCall(node,line){
       if(idx<0)throw new PyError(line,"清單裡沒有 "+pyStr(args[0]));
       obj.splice(idx,1);return null;
     }
-    throw new PyError(line,"清單沒有 ."+meth+"()，可以用 append / pop / remove");
+    throw new PyError(line,"沒有 ."+meth+"()，可以用 index / append / pop / remove");
   }
   if(node.fn.k!=="name")throw new PyError(line,"這裡要寫指令名稱，例如 move()");
   var name=node.fn.v,st=SIM.state;
-  if(ACTION_NAMES.indexOf(name)>=0)return doAction(name,line);
+  if(ACTION_NAMES.indexOf(name)>=0)return doAction(name,line,args);
   switch(name){
     case "enemy_ahead":return sensorEnemyAhead(st);
     case "obstacle_ahead":{var p=aheadCell(st,1);return cellBlocker(st,p[0],p[1])==="crate";}
@@ -1440,6 +1569,7 @@ function evalCall(node,line){
     case "mines_left":return (st.mines||[]).filter(function(mn){return mn.hp>0;}).length;
     case "at_station":return atStation(st);
     case "fuel_left":return st.fuel||0;
+    case "gate_open":return !!st.gateOpen;
     case "energy":return st.collected;
     case "health":return st.hp;
     case "range":{
@@ -1469,7 +1599,7 @@ function evalCall(node,line){
     case "max":return Math.max.apply(null,Array.isArray(args[0])?args[0]:args);
     case "sum":return (args[0]||[]).reduce(function(s,v){return s+v},0);
   }
-  throw new PyError(line,"不認識的指令「"+name+"()」。可用：move / turn_left / turn_right / fire / wait / collect / clear / scan / refuel");
+  throw new PyError(line,"不認識的指令「"+name+"()」。可用：move / turn_left / turn_right / fire / wait / collect / clear / scan / refuel / open_gate");
 }
 function evalExpr(node,line){
   switch(node.k){
@@ -1611,7 +1741,7 @@ function compileCode(src,mission,map,baseView){
 /* ================= 2.5D 渲染 ================= */
 var stage=document.getElementById("stage"),canvas=document.getElementById("game"),ctx=canvas.getContext("2d");
 var activeMission=-1,curMap=null,view=null; /* activeMission=-1 代表探險中 */
-var anim={x:0,y:0,phi:0,projectile:null,scanR:-1,scanAt:null,shake:0,bob:0,moving:false};
+var anim={x:0,y:0,phi:0,projectile:null,scanR:-1,scanAt:null,shake:0,bob:0,moving:false,gate:0};
 var particles=[],panX=0,panY=0,camX=0,camY=0,camInit=false;
 var enemyAnim={}; /* 攔截補給線：敵軍平滑移動的畫面位置 */
 var tileW=64,tileH=32,viewW=800,viewH=500,timeMs=0;
@@ -1645,27 +1775,27 @@ function drawTile(x,y){
   var k=key(x,y);
   var c=project(x+0.5,y+0.5,0),cx=c[0],cy=c[1];
   if(cx<-tileW||cx>viewW+tileW||cy<-tileH*2||cy>viewH+tileH*3)return;
-  var depth=13,night=currentMap==="mines",desert=currentMap==="fuel";
+  var depth=13,night=currentMap==="mines",desert=currentMap==="fuel",dusk=currentMap==="cipher";
   /* 側面（厚度） */
   ctx.beginPath();
   ctx.moveTo(cx-tileW/2,cy);ctx.lineTo(cx,cy+tileH/2);ctx.lineTo(cx,cy+tileH/2+depth);ctx.lineTo(cx-tileW/2,cy+depth);
-  ctx.closePath();ctx.fillStyle=night?"#1e3a30":desert?"#c99a55":"#5da85e";ctx.fill();
+  ctx.closePath();ctx.fillStyle=night?"#1e3a30":desert?"#c99a55":dusk?"#3d4a56":"#5da85e";ctx.fill();
   ctx.beginPath();
   ctx.moveTo(cx+tileW/2,cy);ctx.lineTo(cx,cy+tileH/2);ctx.lineTo(cx,cy+tileH/2+depth);ctx.lineTo(cx+tileW/2,cy+depth);
-  ctx.closePath();ctx.fillStyle=night?"#183028":desert?"#b88947":"#4c9150";ctx.fill();
+  ctx.closePath();ctx.fillStyle=night?"#183028":desert?"#b88947":dusk?"#33404b":"#4c9150";ctx.fill();
   /* 頂面 */
   diamond(cx,cy,tileW,tileH);
   if(curMap.water[k]){
     var wob=Math.sin(timeMs/600+x*1.3+y)*0.5+0.5;
-    ctx.fillStyle=night?(wob>0.5?"#1d4e63":"#1a465c"):(wob>0.5?"#5ec8e6":"#4fb8dd");ctx.fill();
+    ctx.fillStyle=night?(wob>0.5?"#1d4e63":"#1a465c"):dusk?(wob>0.5?"#3a6a8a":"#335e7a"):(wob>0.5?"#5ec8e6":"#4fb8dd");ctx.fill();
     ctx.strokeStyle="rgba(255,255,255,.55)";ctx.lineWidth=1.6;
     ctx.beginPath();
     var wy=cy+Math.sin(timeMs/500+x*2+y*3)*2;
     ctx.moveTo(cx-tileW*0.22,wy);ctx.quadraticCurveTo(cx,wy-3.5,cx+tileW*0.22,wy);ctx.stroke();
     return;
   }
-  if(curMap.road[k])ctx.fillStyle=night?((x+y)%2?"#97814f":"#8a7445"):desert?((x+y)%2?"#9a8a76":"#8d7d68"):((x+y)%2?"#f2d492":"#ecca7e");
-  else ctx.fillStyle=night?((x+y)%2?"#2e5040":"#284737"):desert?((x+y)%2?"#ecc887":"#e3ba72"):((x+y)%2?"#8ed081":"#7fc873");
+  if(curMap.road[k])ctx.fillStyle=night?((x+y)%2?"#97814f":"#8a7445"):desert?((x+y)%2?"#9a8a76":"#8d7d68"):dusk?((x+y)%2?"#b39a6e":"#a68c60"):((x+y)%2?"#f2d492":"#ecca7e");
+  else ctx.fillStyle=night?((x+y)%2?"#2e5040":"#284737"):desert?((x+y)%2?"#ecc887":"#e3ba72"):dusk?((x+y)%2?"#55705f":"#4c6656"):((x+y)%2?"#8ed081":"#7fc873");
   ctx.fill();
   ctx.strokeStyle="rgba(46,110,52,.16)";ctx.lineWidth=1;ctx.stroke();
   if(curMap.road[k]){
@@ -1793,7 +1923,7 @@ function drawTile(x,y){
       ctx.ellipse(cx,cy,tileW*(0.38+sp*0.06),tileH*(0.38+sp*0.06),0,0,7);ctx.stroke();
       ctx.globalAlpha=1;
     }
-  }else{
+  }else if(currentMap==="fuel"){
     /* 燃料補給：補給站橘色墊、基地墊、終點墊與出發光圈 */
     if(y===FUEL_Y&&STATION_X.indexOf(x)>=0){
       var fp2=0.5+Math.sin(timeMs/380+x)*0.5;
@@ -1817,6 +1947,26 @@ function drawTile(x,y){
       ctx.strokeStyle="#e85d04";ctx.globalAlpha=0.45+sp2*0.45;ctx.lineWidth=3;
       ctx.beginPath();
       ctx.ellipse(cx,cy,tileW*(0.38+sp2*0.06),tileH*(0.38+sp2*0.06),0,0,7);ctx.stroke();
+      ctx.globalAlpha=1;
+    }
+  }else{
+    /* 密碼破譯：大門前暗號墊、基地墊與出發光圈 */
+    if(x===GATE_FRONT[0]&&y===GATE_FRONT[1]){
+      var kp=0.5+Math.sin(timeMs/380)*0.5;
+      diamond(cx,cy,tileW*0.84,tileH*0.84);
+      ctx.fillStyle="rgba(155,107,255,"+(0.28+kp*0.26)+")";ctx.fill();
+      ctx.strokeStyle="#9b6bff";ctx.lineWidth=2.6;ctx.stroke();
+    }
+    if(x===BASE6[0]&&y===BASE6[1]){
+      diamond(cx,cy,tileW*0.92,tileH*0.92);
+      ctx.fillStyle="rgba(192,57,43,.35)";ctx.fill();
+      ctx.strokeStyle="#c0392b";ctx.lineWidth=2.4;ctx.stroke();
+    }
+    if(x===CIPHER.start[0]&&y===CIPHER.start[1]){
+      var sp3=0.5+Math.sin(timeMs/420)*0.5;
+      ctx.strokeStyle="#c9a7ff";ctx.globalAlpha=0.45+sp3*0.45;ctx.lineWidth=3;
+      ctx.beginPath();
+      ctx.ellipse(cx,cy,tileW*(0.38+sp3*0.06),tileH*(0.38+sp3*0.06),0,0,7);ctx.stroke();
       ctx.globalAlpha=1;
     }
   }
@@ -2071,6 +2221,169 @@ function drawMine(mn){
   ctx.fillStyle=lg;ctx.beginPath();ctx.arc(cx,cy-9*s,16*s,0,7);ctx.fill();
   ctx.fillStyle=blink>0.5?"#ff5d5d":"#a12633";
   ctx.beginPath();ctx.arc(cx,cy-9*s,3.6*s,0,7);ctx.fill();
+}
+
+/* 基地圍牆：灰紫色石牆 + 城垛 */
+function drawWall(cx,cy){
+  shadow(cx,cy+2,tileW*0.4);
+  drawCube(cx,cy,tileW*0.96,tileH*1.5,"#8d8aa8","#6f6c8c","#5d5a78");
+  var s=tileW/64,topY=cy-tileH*1.5;
+  ctx.fillStyle="#7a7699";
+  [-0.34,0,0.34].forEach(function(off){
+    ctx.fillRect(cx+off*tileW-7*s,topY-9*s,14*s,10*s);
+  });
+  ctx.strokeStyle="rgba(40,36,64,.5)";ctx.lineWidth=1.3;
+  ctx.beginPath();
+  ctx.moveTo(cx-tileW*0.36,cy-tileH*0.75);ctx.lineTo(cx,cy-tileH*0.75+tileW*0.18);
+  ctx.moveTo(cx+tileW*0.36,cy-tileH*0.75);ctx.lineTo(cx,cy-tileH*0.75+tileW*0.18);
+  ctx.stroke();
+}
+/* 敵軍基地大門：雙扇鐵門，anim.gate 0=關閉 1=完全打開（往兩側滑開） */
+function drawGate(){
+  var c=project(GATE6[0]+0.5,GATE6[1]+0.5,0),cx=c[0],cy=c[1];
+  var open=anim.gate||0,s=tileW/64;
+  var yv=[-tileW/2,tileH/2];              /* 沿圍牆（南北）方向的螢幕向量 */
+  var H=tileH*2.05;
+  function pt(t,z){return[cx+yv[0]*t,cy+yv[1]*t-z];}
+  shadow(cx,cy+3,tileW*0.5);
+  /* 門洞（門開後露出的通道） */
+  var a=pt(-0.52,0),b=pt(0.52,0),aT=pt(-0.52,H),bT=pt(0.52,H);
+  ctx.beginPath();
+  ctx.moveTo(a[0],a[1]);ctx.lineTo(b[0],b[1]);ctx.lineTo(bT[0],bT[1]);ctx.lineTo(aT[0],aT[1]);
+  ctx.closePath();
+  ctx.fillStyle=open>0.05?"#2c2440":"#241d38";ctx.fill();
+  if(open>0.05){
+    ctx.fillStyle="rgba(255,214,140,"+(0.25+open*0.45)+")";
+    ctx.beginPath();
+    var ia=pt(-0.52*open,0),ib=pt(0.52*open,0),iaT=pt(-0.52*open,H),ibT=pt(0.52*open,H);
+    ctx.moveTo(ia[0],ia[1]);ctx.lineTo(ib[0],ib[1]);ctx.lineTo(ibT[0],ibT[1]);ctx.lineTo(iaT[0],iaT[1]);
+    ctx.closePath();ctx.fill();
+  }
+  /* 兩扇門板（往兩側滑開） */
+  [-1,1].forEach(function(sign){
+    var shift=sign*0.46*open;
+    var t0=sign<0?-0.52:0,t1=sign<0?0:0.52;
+    var p0=pt(t0+shift,0),p1=pt(t1+shift,0),p0T=pt(t0+shift,H),p1T=pt(t1+shift,H);
+    ctx.beginPath();
+    ctx.moveTo(p0[0],p0[1]);ctx.lineTo(p1[0],p1[1]);ctx.lineTo(p1T[0],p1T[1]);ctx.lineTo(p0T[0],p0T[1]);
+    ctx.closePath();
+    ctx.fillStyle=sign<0?"#5a4a7a":"#4c3e68";ctx.fill();
+    ctx.strokeStyle="#2e2448";ctx.lineWidth=2.2;ctx.stroke();
+    /* 門板橫條 + 鉚釘 */
+    [0.3,0.62].forEach(function(fr){
+      var q0=pt(t0+shift,H*fr),q1=pt(t1+shift,H*fr);
+      ctx.strokeStyle="rgba(20,14,40,.55)";ctx.lineWidth=3*s;
+      ctx.beginPath();ctx.moveTo(q0[0],q0[1]);ctx.lineTo(q1[0],q1[1]);ctx.stroke();
+    });
+    ctx.fillStyle="#c9b8ff";
+    [0.16,0.5,0.84].forEach(function(fr){
+      var q=pt((t0+t1)/2+shift,H*fr);
+      ctx.beginPath();ctx.arc(q[0],q[1],2.4*s,0,7);ctx.fill();
+    });
+  });
+  /* 門柱 + 橫梁招牌 */
+  [-0.58,0.58].forEach(function(t){
+    var base=pt(t,0);
+    drawCube(base[0],base[1],tileW*0.34,tileH*2.3,"#9a96b8","#76729a","#625e84");
+    var lampY=base[1]-tileH*2.3-8*s;
+    var blink=open>0.5?1:(0.5+Math.sin(timeMs/360)*0.5);
+    var lg=ctx.createRadialGradient(base[0],lampY,1,base[0],lampY,15*s);
+    lg.addColorStop(0,open>0.5?"rgba(110,255,170,.9)":"rgba(255,90,90,"+(0.4+blink*0.55)+")");
+    lg.addColorStop(1,"rgba(255,90,90,0)");
+    ctx.fillStyle=lg;ctx.beginPath();ctx.arc(base[0],lampY,15*s,0,7);ctx.fill();
+    ctx.fillStyle=open>0.5?"#3ddc84":(blink>0.5?"#ff5d5d":"#a12633");
+    ctx.beginPath();ctx.arc(base[0],lampY,3.6*s,0,7);ctx.fill();
+  });
+  var beamY=cy-H-tileH*0.52;
+  ctx.fillStyle="#332a52";
+  roundRect(cx-tileW*0.86,beamY-15*s,tileW*1.72,30*s,8*s);ctx.fill();
+  ctx.strokeStyle="#9b6bff";ctx.lineWidth=2;ctx.stroke();
+  ctx.fillStyle="#e9defc";
+  ctx.font="900 "+Math.round(15*s)+"px 'Noto Sans TC',sans-serif";
+  ctx.textAlign="center";ctx.textBaseline="middle";
+  ctx.fillText(open>0.5?"大門開啟":"敵軍基地",cx,beamY+1*s);
+}
+/* 看板共用：木柱 + 深色面板 */
+function drawBoardBase(cx,cy,w,h){
+  var s=tileW/64;
+  shadow(cx,cy+3,w*0.42);
+  ctx.strokeStyle="#5d4630";ctx.lineWidth=5*s;ctx.lineCap="round";
+  [-0.36,0.36].forEach(function(off){
+    ctx.beginPath();
+    ctx.moveTo(cx+off*w,cy+2);
+    ctx.lineTo(cx+off*w,cy-h*0.32);
+    ctx.stroke();
+  });
+  var top=cy-h;
+  ctx.fillStyle="#241d3d";
+  roundRect(cx-w/2,top,w,h,10*s);ctx.fill();
+  ctx.strokeStyle="#9b6bff";ctx.lineWidth=2.4;ctx.stroke();
+  ctx.fillStyle="rgba(155,107,255,.16)";
+  roundRect(cx-w/2+4*s,top+4*s,w-8*s,h-8*s,8*s);ctx.fill();
+  return top;
+}
+function decodedSlots(st){
+  var d=(st&&st.decoded)||"";
+  var out="";
+  for(var i=0;i<5;i++)out+=d[i]||"_";
+  return out;
+}
+/* 密文看板：截獲的 KHOOR，下方即時顯示解出的字（一個字一個字長出來） */
+function drawCipherBoard(cx,cy){
+  var s=tileW/64,w=Math.max(158,tileW*2.75),h=96*s+34;
+  var top=drawBoardBase(cx,cy,w,h);
+  ctx.textAlign="center";ctx.textBaseline="middle";
+  ctx.fillStyle="#c9a7ff";
+  ctx.font="900 "+Math.round(14.5*s)+"px 'Noto Sans TC',sans-serif";
+  ctx.fillText("截獲密文（每個字母 +3）",cx,top+17*s);
+  ctx.fillStyle="#ffd166";
+  ctx.font="800 "+Math.round(30*s)+"px 'JetBrains Mono',monospace";
+  ctx.fillText("K H O O R",cx,top+47*s);
+  ctx.strokeStyle="rgba(201,167,255,.6)";ctx.lineWidth=1.6;
+  ctx.beginPath();ctx.moveTo(cx-w*0.4,top+66*s);ctx.lineTo(cx+w*0.4,top+66*s);ctx.stroke();
+  var slots=decodedSlots(view),d=(view&&view.decoded)||"";
+  ctx.font="800 "+Math.round(27*s)+"px 'JetBrains Mono',monospace";
+  for(var i=0;i<5;i++){
+    var lx=cx+(i-2)*w*0.17;
+    var filled=i<d.length;
+    ctx.fillStyle=filled?"#7bf1a8":"rgba(233,222,252,.4)";
+    ctx.fillText(slots[i],lx,top+90*s);
+    if(filled&&i===d.length-1&&!(view&&view.gateOpen)){
+      ctx.strokeStyle="rgba(123,241,168,.85)";ctx.lineWidth=2;
+      ctx.beginPath();
+      ctx.arc(lx,top+90*s,15*s,0,7);ctx.stroke();
+    }
+  }
+  ctx.fillStyle="#c9a7ff";
+  ctx.font="700 "+Math.round(12.5*s)+"px 'Noto Sans TC',sans-serif";
+  ctx.fillText(view&&view.gateOpen?"暗號正確，大門開了！":"往回移 3 位，拼出暗號",cx,top+114*s);
+}
+/* 密碼對照表：密文字母往回移 3 位就是明文 */
+function drawAlphaBoard(cx,cy){
+  var s=tileW/64,w=Math.max(172,tileW*2.95),h=112*s+40;
+  var top=drawBoardBase(cx,cy,w,h);
+  ctx.textAlign="center";ctx.textBaseline="middle";
+  ctx.fillStyle="#c9a7ff";
+  ctx.font="900 "+Math.round(14.5*s)+"px 'Noto Sans TC',sans-serif";
+  ctx.fillText("密碼對照表（往回移 3 位）",cx,top+17*s);
+  var rows=[["D→A","E→B","F→C","G→D"],["H→E","I→F","J→G","K→H"],
+            ["L→I","M→J","N→K","O→L"],["P→M","Q→N","R→O","S→P"]];
+  ctx.font="700 "+Math.round(15.5*s)+"px 'JetBrains Mono',monospace";
+  rows.forEach(function(row,r){
+    row.forEach(function(cell,ci){
+      var lx=cx+(ci-1.5)*w*0.235,ly=top+(44+r*21)*s;
+      var hot="KHOR".indexOf(cell[0])>=0;
+      if(hot){
+        ctx.fillStyle="rgba(255,209,102,.22)";
+        roundRect(lx-w*0.105,ly-10*s,w*0.21,20*s,6*s);ctx.fill();
+      }
+      ctx.fillStyle=hot?"#ffd166":"#e9defc";
+      ctx.fillText(cell,lx,ly);
+    });
+  });
+  ctx.fillStyle="#c9a7ff";
+  ctx.font="700 "+Math.round(12.5*s)+"px 'Noto Sans TC',sans-serif";
+  ctx.fillText("A=1、B=2、…、Z=26",cx,top+132*s);
 }
 function drawCrate(crate){
   var c=project(crate.x+0.5,crate.y+0.5,0),cx=c[0],cy=c[1];
@@ -2455,6 +2768,37 @@ function drawBackground(){
     ctx.lineTo(viewW,viewH*0.42);ctx.lineTo(0,viewH*0.42);ctx.closePath();ctx.fill();
     return;
   }
+  if(currentMap==="cipher"){
+    var dg2=ctx.createLinearGradient(0,0,0,viewH);
+    dg2.addColorStop(0,"#2b2a55");dg2.addColorStop(0.55,"#6e4468");dg2.addColorStop(1,"#e88a5a");
+    ctx.fillStyle=dg2;ctx.fillRect(0,0,viewW,viewH);
+    for(var si2=0;si2<46;si2++){
+      var sx2=((si2*173)%1000)/1000*viewW,sy2=((si2*97)%1000)/1000*viewH*0.42;
+      var tw2=0.35+0.65*Math.abs(Math.sin(timeMs/900+si2*1.7));
+      ctx.fillStyle="rgba(255,255,255,"+(0.3*tw2+0.15)+")";
+      ctx.beginPath();ctx.arc(sx2,sy2,si2%5===0?1.8:1.1,0,7);ctx.fill();
+    }
+    /* 落日 */
+    var sgg=ctx.createRadialGradient(viewW-84,viewH*0.34,6,viewW-84,viewH*0.34,86);
+    sgg.addColorStop(0,"rgba(255,170,90,.95)");sgg.addColorStop(1,"rgba(255,140,80,0)");
+    ctx.fillStyle=sgg;ctx.beginPath();ctx.arc(viewW-84,viewH*0.34,86,0,7);ctx.fill();
+    ctx.fillStyle="#ff9a52";ctx.beginPath();ctx.arc(viewW-84,viewH*0.34,30,0,7);ctx.fill();
+    ctx.fillStyle="rgba(70,44,84,.8)";
+    for(var ci2=0;ci2<4;ci2++){
+      var ccx2=((ci2*263+timeMs*0.006-camX*0.12)%(viewW+220))-110;
+      var ccy2=30+ci2*28;
+      ctx.beginPath();
+      ctx.arc(ccx2,ccy2,16,0,7);ctx.arc(ccx2+18,ccy2+3,12,0,7);ctx.arc(ccx2-18,ccy2+4,11,0,7);
+      ctx.fill();
+    }
+    ctx.fillStyle="rgba(44,34,66,.85)";
+    ctx.beginPath();ctx.moveTo(0,viewH*0.36);
+    for(var mx2=0;mx2<=viewW;mx2+=46){
+      ctx.lineTo(mx2,viewH*0.36-Math.abs(Math.sin((mx2-camX*0.25)/130))*viewH*0.12);
+    }
+    ctx.lineTo(viewW,viewH*0.44);ctx.lineTo(0,viewH*0.44);ctx.closePath();ctx.fill();
+    return;
+  }
   var sunset=currentMap==="fuel";
   var g=ctx.createLinearGradient(0,0,0,viewH);
   if(sunset){g.addColorStop(0,"#ffb36b");g.addColorStop(0.55,"#ffd9a0");g.addColorStop(1,"#f7e3b8");}
@@ -2532,7 +2876,7 @@ function drawMinimap(){
   var sx=mw/dims.w,sy=mh/dims.h;
   for(var x=0;x<dims.w;x++)for(var y=0;y<dims.h;y++){
     var k=key(x,y);
-    ctx.fillStyle=currentMap==="mines"?(curMap.water[k]?"#1d4e63":curMap.road[k]?"#97814f":curMap.block[k]?"#224236":"#2e5040"):currentMap==="fuel"?(curMap.water[k]?"#5ec8e6":curMap.road[k]?"#9a8a76":curMap.block[k]?"#c99a55":"#ecc887"):(curMap.water[k]?"#5ec8e6":curMap.road[k]?"#f2d492":curMap.block[k]?"#4c9150":"#8ed081");
+    ctx.fillStyle=currentMap==="mines"?(curMap.water[k]?"#1d4e63":curMap.road[k]?"#97814f":curMap.block[k]?"#224236":"#2e5040"):currentMap==="fuel"?(curMap.water[k]?"#5ec8e6":curMap.road[k]?"#9a8a76":curMap.block[k]?"#c99a55":"#ecc887"):currentMap==="cipher"?(curMap.water[k]?"#3a6a8a":curMap.road[k]?"#b39a6e":curMap.block[k]?"#4c4470":"#55705f"):(curMap.water[k]?"#5ec8e6":curMap.road[k]?"#f2d492":curMap.block[k]?"#4c9150":"#8ed081");
     ctx.fillRect(ox+x*sx,oy+y*sy,sx+0.6,sy+0.6);
   }
   function dot(px,py,color,r){
@@ -2551,9 +2895,14 @@ function drawMinimap(){
   }else if(currentMap==="mines"){
     dot(BASE4[0],BASE4[1],"#2a9d8f",5);   /* 我方基地 */
     (view.mines||[]).forEach(function(mn){if(mn.hp>0)dot(mn.x,mn.y,"#ff5d5d",3);});
-  }else{
+  }else if(currentMap==="fuel"){
     dot(BASE5[0],BASE5[1],"#2a9d8f",5);   /* 我方基地 */
     STATION_X.forEach(function(sx){dot(sx,FUEL_Y,"#e85d04",3.6);});
+  }else{
+    dot(BASE6[0],BASE6[1],"#c0392b",5);   /* 敵軍基地 */
+    dot(GATE6[0],GATE6[1],view.gateOpen?"#3ddc84":"#9b6bff",4);
+    dot(CIPHER_BOARD[0],CIPHER_BOARD[1],"#ffd166",3.2);
+    dot(ALPHA_BOARD[0],ALPHA_BOARD[1],"#c9a7ff",3.2);
   }
   view.items.forEach(function(it){if(!it.taken)dot(it.x,it.y,"#ffb703",2.4);});
   (view.friendlies||[]).forEach(function(t){
@@ -2604,7 +2953,7 @@ function render(now){
   var ents=[];
   for(var ex=0;ex<dims.w;ex++)for(var ey=0;ey<dims.h;ey++){
     var decor=curMap.decor[key(ex,ey)];
-    if(decor==="tree"||decor==="rock"||decor==="house"||decor==="sandbag")
+    if(decor==="tree"||decor==="rock"||decor==="house"||decor==="sandbag"||decor==="wall")
       ents.push({d:ex+ey,p:0,kind:decor,x:ex,y:ey});
   }
   if(currentMap==="training"){
@@ -2621,11 +2970,16 @@ function render(now){
     (view.mines||[]).forEach(function(mn){
       if(mn.hp>0)ents.push({d:mn.x+mn.y,p:2,kind:"mine",x:mn.x,y:mn.y,o:mn});
     });
-  }else{
+  }else if(currentMap==="fuel"){
     ents.push({d:BASE5[0]+BASE5[1],p:1,kind:"base3",x:BASE5[0],y:BASE5[1]});
     STATION_X.forEach(function(sx){
       ents.push({d:sx+FUEL_Y-1,p:2,kind:"station",x:sx,y:FUEL_Y-1});
     });
+  }else{
+    ents.push({d:BASE6[0]+BASE6[1],p:1,kind:"base",x:BASE6[0],y:BASE6[1]});
+    ents.push({d:GATE6[0]+GATE6[1],p:1,kind:"gate",x:GATE6[0],y:GATE6[1]});
+    ents.push({d:CIPHER_BOARD[0]+CIPHER_BOARD[1],p:2,kind:"cipherBoard",x:CIPHER_BOARD[0],y:CIPHER_BOARD[1]});
+    ents.push({d:ALPHA_BOARD[0]+ALPHA_BOARD[1],p:2,kind:"alphaBoard",x:ALPHA_BOARD[0],y:ALPHA_BOARD[1]});
   }
   (view.friendlies||[]).forEach(function(t){
     var ta=enemyAnim[t.id];
@@ -2648,10 +3002,11 @@ function render(now){
     var c0=project(en.x+0.5,en.y+0.5,0);
     if(en.kind!=="player"&&(c0[0]<-tileW*1.6||c0[0]>viewW+tileW*1.6||
        c0[1]<-tileH*4.5||c0[1]>viewH+tileH*2.5))return;
-    if(en.kind==="tree"||en.kind==="rock"||en.kind==="house"||en.kind==="sandbag"){
+    if(en.kind==="tree"||en.kind==="rock"||en.kind==="house"||en.kind==="sandbag"||en.kind==="wall"){
       if(en.kind==="tree")drawTree(c0[0],c0[1],tileW/64*(0.92+((en.x*7+en.y*13)%3)*0.09));
       else if(en.kind==="rock")drawRock(c0[0],c0[1],tileW/64);
       else if(en.kind==="sandbag")drawSandbags(c0[0],c0[1],tileW/64);
+      else if(en.kind==="wall")drawWall(c0[0],c0[1]);
       else drawHouseFull(c0[0],c0[1],tileW/64);
     }else if(en.kind==="base"){
       drawBase(c0[0],c0[1]);
@@ -2674,6 +3029,12 @@ function render(now){
       drawMine(en.o);
     }else if(en.kind==="station"){
       drawFuelStation(c0[0],c0[1]);
+    }else if(en.kind==="gate"){
+      drawGate();
+    }else if(en.kind==="cipherBoard"){
+      drawCipherBoard(c0[0],c0[1]);
+    }else if(en.kind==="alphaBoard"){
+      drawAlphaBoard(c0[0],c0[1]);
     }else if(en.kind==="crate"){
       drawCrate(en.o);
     }else if(en.kind==="item"){
@@ -2773,6 +3134,12 @@ function soundFor(step){
     case "refuel":beep(520,0.1,"sine",0.05);setTimeout(function(){beep(780,0.12,"sine",0.05)},90);setTimeout(function(){beep(1040,0.16,"sine",0.05)},190);break;
     case "stranded":beep(220,0.18,"square",0.05);setTimeout(function(){beep(160,0.22,"square",0.05)},160);setTimeout(function(){beep(110,0.3,"square",0.05)},340);break;
     case "explode":beep(70,0.32,"square",0.08);setTimeout(function(){beep(45,0.3,"sawtooth",0.06)},70);break;
+    case "gateOpen":beep(392,0.16,"triangle",0.06);setTimeout(function(){beep(523,0.16,"triangle",0.06)},140);setTimeout(function(){beep(784,0.3,"triangle",0.07)},290);break;
+    case "gateLocked":beep(130,0.2,"square",0.06);setTimeout(function(){beep(98,0.26,"square",0.06)},150);break;
+    case "assign":
+      if(activeMission===10&&step.vars&&typeof step.vars.word==="string"&&step.vars.word.length)
+        beep(600+step.vars.word.length*95,0.11,"sine",0.055);
+      break;
     case "check":case "loop":beep(520,0.045,"sine",0.018);break;
   }
 }
@@ -2788,7 +3155,7 @@ function highlightLine(line){
   var code=commentAt>=0?line.slice(0,commentAt):line;
   var comment=commentAt>=0?line.slice(commentAt):"";
   var html=escHtml(code).replace(
-    /(&quot;[^&]*?&quot;|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|\b(for|while|if|elif|else|in|and|or|not|break|continue|pass|True|False|None)\b|\b(move|turn_left|turn_right|fire|collect|clear|scan|wait|enemies_left|enemy_ahead|enemy_near|convoy_arrived|mine_ahead|mines_left|obstacle_ahead|wall_ahead|item_here|at_goal|range|len|print|append|pop|remove)\b|\b(\d+(?:\.\d+)?)\b/g,
+    /(&quot;[^&]*?&quot;|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|\b(for|while|if|elif|else|in|and|or|not|break|continue|pass|True|False|None)\b|\b(move|turn_left|turn_right|fire|collect|clear|scan|wait|enemies_left|enemy_ahead|enemy_near|convoy_arrived|mine_ahead|mines_left|obstacle_ahead|wall_ahead|item_here|at_goal|refuel|at_station|fuel_left|open_gate|gate_open|range|len|print|append|pop|remove|index)\b|\b(\d+(?:\.\d+)?)\b/g,
     function(m,str,kw,fn,num){
       if(str)return '<span class="tok-str">'+str+"</span>";
       if(kw)return '<span class="tok-kw">'+kw+"</span>";
@@ -2853,7 +3220,8 @@ function renderWatch(vars){
     return;
   }
   w.innerHTML='<span class="wlbl">變數</span>'+keys.map(function(k){
-    return '<span class="varChip"><b>'+escHtml(k)+"</b> = "+escHtml(pyStr(vars[k]))+"</span>";
+    var isWord=activeMission===10&&k==="word";
+    return '<span class="varChip'+(isWord?" word":"")+'"><b>'+escHtml(k)+"</b> = "+escHtml(pyStr(vars[k]))+"</span>";
   }).join("");
 }
 var ICONS={
@@ -2864,6 +3232,7 @@ var ICONS={
   crate:'<svg viewBox="0 0 24 24" fill="#e0aa63"><rect x="3.5" y="3.5" width="17" height="17" rx="2.5"/><path d="M3.5 3.5l17 17M20.5 3.5l-17 17" stroke="#8a5a33" stroke-width="2.2"/></svg>',
   truck:'<svg viewBox="0 0 24 24" fill="#2a9d8f"><rect x="2" y="6" width="12" height="9" rx="1.5"/><path d="M14 9h4l3.5 3.5V15H14z"/><circle cx="6.5" cy="17.5" r="2.2" fill="#fff"/><circle cx="17" cy="17.5" r="2.2" fill="#fff"/></svg>',
   fuel:'<svg viewBox="0 0 24 24" fill="#ffb703"><path d="M12 2.5s6.5 7.2 6.5 12a6.5 6.5 0 0 1-13 0c0-4.8 6.5-12 6.5-12z"/></svg>',
+  key:'<svg viewBox="0 0 24 24" fill="none" stroke="#ffd166" stroke-width="2.4" stroke-linecap="round"><circle cx="8" cy="14" r="5"/><path d="M11.5 10.5 20 2M16.5 5.5l3 3M13.8 8.2l2.4 2.4"/></svg>',
   mine:'<svg viewBox="0 0 24 24" fill="#c9d4e4"><circle cx="12" cy="13" r="6.5"/><path d="M12 2v4M4.5 6l2.8 2.8M19.5 6l-2.8 2.8M2.5 13h4M17.5 13h4" stroke="#c9d4e4" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="11" r="2" fill="#ff5d5d"/></svg>'
 };
 function objectiveText(m,st){
@@ -2877,6 +3246,9 @@ function objectiveText(m,st){
     return "目標：照清單清除 <b>5</b> 顆地雷 · 已清除 <b>"+st.clears+" / 5</b> · 抵達基地";
   if(m.isFuel)
     return "目標：抵達基地 · 燃料 <b>"+st.fuel+" / "+st.fuelMax+"</b> 格 · 在補給站加滿再出發";
+  if(m.isCipher)
+    return st.gateOpen?"<b>大門打開了！</b>開進敵軍基地吧":
+      "目標：逐字破譯密文 <b>KHOOR</b> · 已解出 <b>"+escHtml(decodedSlots(st))+"</b> · 用 open_gate(word) 開門";
   var parts=[];
   if(m.obj.collect)parts.push("核心 <b>"+st.collected+" / "+m.obj.collect+"</b>");
   if(m.obj.kills)parts.push("擊敗敵人 <b>"+st.kills+" / "+m.obj.kills+"</b>");
@@ -2928,11 +3300,13 @@ function updateExplorePanel(){
   var g=guideInfo();
   if(!g){
     $("guideArrow").textContent="★";
-    $("guideLbl").textContent=fuelDone?"燃料補給也完成了":
+    $("guideLbl").textContent=cipherDone?"密碼破譯也完成了":
+      fuelDone?"燃料補給完成了":
       minesDone?"夜間掃雷完成了":
       escortDone?"護送補給車完成了":
       interceptDone?"攔截補給線完成了":"新手練習場全部完成";
-    $("guideMain").textContent=fuelDone?"五張地圖都征服了，太厲害了！":
+    $("guideMain").textContent=cipherDone?"六張地圖都征服了，太厲害了！":
+      fuelDone?"第六張地圖「密碼破譯」解鎖了！":
       minesDone?"第五張地圖「燃料補給」解鎖了！":
       escortDone?"第四張地圖「夜間掃雷」解鎖了！":
       interceptDone?"第三張地圖「護送補給車」解鎖了！":"第二張地圖「攔截補給線」解鎖了！";
@@ -2959,7 +3333,10 @@ function updateExplorePanel(){
     (minesDone?"✓":"9")+"</span>夜間掃雷"+(escortDone?"":"（完成護送解鎖）")+"</span>"+
     '<span class="flagChip'+(fuelDone?" done":"")+'">'+
     '<span class="fcDot" style="background:'+(fuelDone?"#ffb703":minesDone?"#e85d04":"#5b7290")+'">'+
-    (fuelDone?"✓":"10")+"</span>燃料補給"+(minesDone?"":"（完成掃雷解鎖）")+"</span>";
+    (fuelDone?"✓":"10")+"</span>燃料補給"+(minesDone?"":"（完成掃雷解鎖）")+"</span>"+
+    '<span class="flagChip'+(cipherDone?" done":"")+'">'+
+    '<span class="fcDot" style="background:'+(cipherDone?"#ffb703":fuelDone?"#6c4ab6":"#5b7290")+'">'+
+    (cipherDone?"✓":"11")+"</span>密碼破譯"+(fuelDone?"":"（完成燃料補給解鎖）")+"</span>";
   $("enterInterceptBtn").style.display=unlocked?"":"none";
   $("enterInterceptBtn").textContent=interceptDone?
     "再去攔截補給線玩一次 →":"進入第二張地圖：攔截補給線 →";
@@ -2972,6 +3349,9 @@ function updateExplorePanel(){
   $("enterFuelBtn").style.display=minesDone?"":"none";
   $("enterFuelBtn").textContent=fuelDone?
     "再去燃料補給玩一次 →":"進入第五張地圖：燃料補給 →";
+  $("enterCipherBtn").style.display=fuelDone?"":"none";
+  $("enterCipherBtn").textContent=cipherDone?
+    "再去密碼破譯玩一次 →":"進入第六張地圖：密碼破譯 →";
 }
 function renderHud(){
   var st=view;
@@ -2979,7 +3359,8 @@ function renderHud(){
     $("hud").innerHTML='<span class="hudChip"><span style="color:#ffb703">⚑</span>旗子 '+
       completedCount()+" / "+WORLD_MISSIONS.length+"</span>";
     var g=guideInfo();
-    $("objective").innerHTML=!g?(fuelDone?"<b>五張地圖都完成了！</b>自由探險吧":
+    $("objective").innerHTML=!g?(cipherDone?"<b>六張地圖都完成了！</b>自由探險吧":
+      fuelDone?"<b>燃料補給完成！</b>點右側按鈕進入密碼破譯":
       minesDone?"<b>掃雷完成！</b>點右側按鈕進入燃料補給":
       escortDone?"<b>護送完成！</b>點右側按鈕進入夜間掃雷":
       interceptDone?"<b>攔截完成！</b>點右側按鈕進入護送補給車":"<b>新手練習場完成！</b>點右側按鈕進入攔截補給線"):
@@ -2998,6 +3379,10 @@ function renderHud(){
     st.friendlies.filter(function(t){return t.arrived&&t.hp>0;}).length+" / "+st.friendlies.length+"</span>";
   if(m.crates.length)html+='<span class="hudChip">'+ICONS.crate+st.clears+" / "+m.crates.length+"</span>";
   if(m.mines&&m.mines.length)html+='<span class="hudChip">'+ICONS.mine+st.clears+" / "+m.mines.length+"</span>";
+  if(m.isCipher){
+    html+='<span class="hudChip">'+ICONS.key+'<span class="cipherSlots">'+escHtml(decodedSlots(st))+"</span></span>"+
+      '<span class="hudChip">'+(st.gateOpen?"大門已開啟":"大門關閉中")+"</span>";
+  }
   if(m.isFuel){
     var segs="";
     for(var fi=0;fi<st.fuelMax;fi++)segs+='<i class="'+(fi<st.fuel?"on":"")+'"></i>';
@@ -3033,7 +3418,12 @@ function renderPills(){
     ' aria-label="第五張地圖：燃料補給'+(minesDone?"":"（完成夜間掃雷後解鎖）")+'"'+
     ' title="燃料補給'+(minesDone?"":"（完成夜間掃雷後解鎖）")+'">10'+
     '<span class="flagDot" style="background:#e85d04"></span>'+
-    (fuelDone?'<span class="done">✓</span>':minesDone?"":'<span class="lock">鎖</span>')+"</button>";
+    (fuelDone?'<span class="done">✓</span>':minesDone?"":'<span class="lock">鎖</span>')+"</button>"+
+    '<button class="pill'+(currentMap==="cipher"?" active":"")+(fuelDone?"":" locked")+'" data-m="10"'+
+    ' aria-label="第六張地圖：密碼破譯'+(fuelDone?"":"（完成燃料補給後解鎖）")+'"'+
+    ' title="密碼破譯'+(fuelDone?"":"（完成燃料補給後解鎖）")+'">11'+
+    '<span class="flagDot" style="background:#6c4ab6"></span>'+
+    (cipherDone?'<span class="done">✓</span>':fuelDone?"":'<span class="lock">鎖</span>')+"</button>";
   Array.prototype.forEach.call($("pills").children,function(btn){
     btn.addEventListener("click",function(){
       var i=parseInt(btn.dataset.m,10);
@@ -3050,6 +3440,9 @@ function renderPills(){
       }else if(i===9){
         if(currentMap==="fuel"){panX=0;panY=0;toast("你就在燃料補給");return;}
         enterFuel();
+      }else if(i===10){
+        if(currentMap==="cipher"){panX=0;panY=0;toast("你就在密碼破譯");return;}
+        enterCipher();
       }else if(currentMap!=="training"){
         returnToTraining(i);
       }else peekFlag(i);
@@ -3074,7 +3467,7 @@ function resetMissionView(){
   var m=getMission(activeMission);
   view=missionState(activeMission,view);
   anim.x=m.start[0];anim.y=m.start[1];anim.phi=dirPhi(m.dir);
-  anim.projectile=null;anim.scanR=-1;anim.scanAt=null;anim.shake=0;anim.moving=false;
+  anim.projectile=null;anim.scanR=-1;anim.scanAt=null;anim.shake=0;anim.moving=false;anim.gate=0;
   panX=0;panY=0;
   currentLine=0;errorLine=0;queue=null;queueIdx=0;
   syncEnemyAnim();
@@ -3099,7 +3492,7 @@ function activateMission(i){
   $("mGoal").textContent=m.desc;
   $("mTags").innerHTML=m.tags.map(function(t){return '<span class="tag">'+escHtml(t)+"</span>"}).join("")+
     m.need.map(function(n){return '<span class="tag need">需要用到 '+escHtml(n[1])+"</span>"}).join("");
-  $("exploreBtn").textContent=(m.isIntercept||m.isEscort||m.isMines||m.isFuel)?"回新手練習場":"繼續探險";
+  $("exploreBtn").textContent=(m.isIntercept||m.isEscort||m.isMines||m.isFuel||m.isCipher)?"回新手練習場":"繼續探險";
   codeEl.value=codeByMission[i]!==undefined?codeByMission[i]:m.starter;
   $("hintBox").classList.remove("show");
   $("overlay").classList.remove("show");
@@ -3112,11 +3505,13 @@ function activateMission(i){
     '<span class="dim">夜幕降臨，車燈照亮前方。照著 mines 清單逐顆清除地雷，別直接開到地雷上！</span>':
     m.isFuel?
     '<span class="dim">油箱只有 5 格，公路有 20 格。用 fuel 變數記油量，到補給站就 refuel() 加滿，別半路沒油！</span>':
+    m.isCipher?
+    '<span class="dim">敵軍基地大門就在前方，密文看板寫著 KHOOR。用 for ch in code: 逐字往回移 3 位，拼出暗號再 open_gate(word) 開門！</span>':
     completed[i]?
     '<span class="dim">這個任務完成了！想再玩一次就按「執行」，或按「繼續探險」去找下一支旗子。</span>':
     '<span class="dim">抵達旗子 '+(i+1)+'！寫好程式，按「執行」，裝甲車會從旗子出發。</span>');
   renderPills();renderHud();renderEditor();renderWatch({});
-  toast(m.isIntercept?"第二張地圖：攔截補給線！":m.isEscort?"第三張地圖：護送補給車！":m.isMines?"第四張地圖：夜間掃雷！":m.isFuel?"第五張地圖：燃料補給！":"發現任務："+m.title);
+  toast(m.isIntercept?"第二張地圖：攔截補給線！":m.isEscort?"第三張地圖：護送補給車！":m.isMines?"第四張地圖：夜間掃雷！":m.isFuel?"第五張地圖：燃料補給！":m.isCipher?"第六張地圖：密碼破譯！":"發現任務："+m.title);
   beep(880,0.12,"sine",0.06);
   setTimeout(function(){beep(1175,0.18,"sine",0.06);},110);
   spawnParticles(m.start[0]+0.5,m.start[1]+0.5,[m.color,"#ffd166","#ffffff"],20,0.9,34);
@@ -3138,7 +3533,7 @@ function continueExploring(){
   deactivateMission("繼續探險！靠近旗子再接任務");
 }
 /* ===== 地圖切換：新手練習場 ⇄ 攔截補給線 ⇄ 護送補給車 ===== */
-var trainingMapCache=null,interceptMapCache=null,escortMapCache=null,minesMapCache=null,fuelMapCache=null;
+var trainingMapCache=null,interceptMapCache=null,escortMapCache=null,minesMapCache=null,fuelMapCache=null,cipherMapCache=null;
 var savedTrainingView=null,savedTrainingAnim=null;
 var LEGEND_TRAINING=
   '<span class="legend"><span style="color:#ff7a59;font-size:16px;line-height:1">⚑</span>任務旗子</span>'+
@@ -3163,6 +3558,11 @@ var LEGEND_ESCORT=
   '<span class="legend"><span style="color:#148273;font-weight:900">➤</span>補給路線</span>'+
   '<span class="legend"><span class="dot goal"></span>我方基地</span>'+
   '<span class="drag">按「執行」後車隊才開始前進 · 敵人靠近就開火</span>';
+var LEGEND_CIPHER=
+  '<span class="legend"><span class="dot" style="background:#ffd166;border-radius:3px"></span>密文看板 KHOOR</span>'+
+  '<span class="legend"><span class="dot" style="background:#9b6bff;border-radius:3px"></span>密碼對照表</span>'+
+  '<span class="legend"><span class="dot base"></span>敵軍基地大門</span>'+
+  '<span class="drag">for ch in code: 逐字往回移 3 位 · 解錯大門不開，可以重跑</span>';
 var LEGEND_FUEL=
   '<span class="legend"><span class="dot" style="background:#e85d04;border-radius:50%"></span>補給站（橘色墊子加油）</span>'+
   '<span class="legend"><span class="dot goal"></span>基地終點</span>'+
@@ -3170,10 +3570,10 @@ var LEGEND_FUEL=
 function renderMapChrome(){
   $("mapLabel").textContent=currentMap==="intercept"?"攔截補給線":
     currentMap==="escort"?"護送補給車":currentMap==="mines"?"夜間掃雷":
-    currentMap==="fuel"?"燃料補給":"新手練習場";
+    currentMap==="fuel"?"燃料補給":currentMap==="cipher"?"密碼破譯":"新手練習場";
   $("stageFoot").innerHTML=currentMap==="intercept"?LEGEND_INTERCEPT:
     currentMap==="escort"?LEGEND_ESCORT:currentMap==="mines"?LEGEND_MINES:
-    currentMap==="fuel"?LEGEND_FUEL:LEGEND_TRAINING;
+    currentMap==="fuel"?LEGEND_FUEL:currentMap==="cipher"?LEGEND_CIPHER:LEGEND_TRAINING;
   renderPills();
 }
 function enterIntercept(){
@@ -3277,6 +3677,32 @@ function enterFuel(){
   syncEnemyAnim();
   activateMission(9);
 }
+
+function enterCipher(){
+  if(currentMap==="cipher")return;
+  if(!fuelDone){
+    toast("先完成「燃料補給」，才能進入密碼破譯！",2800);
+    beep(160,0.16,"square",0.05);
+    return;
+  }
+  saveCode();
+  if(currentMap==="training"){
+    savedTrainingView=clone(view);
+    savedTrainingAnim={x:anim.x,y:anim.y,dir:view.dir};
+  }
+  currentMap="cipher";
+  if(!cipherMapCache)cipherMapCache=buildCipherMap();
+  curMap=cipherMapCache;
+  view=cipherState();
+  anim.x=CIPHER.start[0];anim.y=CIPHER.start[1];anim.phi=dirPhi(CIPHER.dir);
+  anim.projectile=null;anim.scanR=-1;anim.scanAt=null;anim.shake=0;anim.moving=false;anim.gate=0;
+  /* 鏡頭先偏向東方，讓玩家一進來就看到密文看板、對照表與基地大門（開車或執行會回正） */
+  panX=-Math.min(160,viewW*0.22);panY=-Math.min(24,viewH*0.06);camInit=false;
+  dismissedMission=-1;
+  renderMapChrome();
+  syncEnemyAnim();
+  activateMission(10);
+}
 function returnToTraining(peekIdx){
   if(currentMap==="training")return;
   saveCode();
@@ -3347,6 +3773,9 @@ async function manualDrive(action){
       blocker==="crate"?side+"有障礙箱擋住了，靠近旗子接任務用 clear() 清除":
       blocker==="enemy"?side+"有敵人擋住了，靠近旗子接任務用 fire() 射擊":
       blocker==="station"?side+"是補給站站房，開到路上的橘色墊子加油":
+      blocker==="gate"?side+"是大門，還關著！破譯密碼用 open_gate(word) 開門":
+      blocker==="wall"?side+"是基地圍牆，轉個方向吧":
+      blocker==="board"?side+"是看板，繞過去吧":
       blocker==="water"?side+"是水，開不過去":
       blocker==="edge"?"到地圖邊緣了":side+"被擋住了，轉個方向吧");
     manualBusy=false;
@@ -3384,7 +3813,9 @@ var CHIPS=[
   ["while 迴圈","while not at_goal():\n    move()\n"],
   ["for + 清單","mines = [3, 3, 3]\nfor d in mines:\n    move()\n"],
   ["refuel()","refuel()\n"],
-  ["燃料判斷","fuel = 5\nif at_station() and fuel < 7:\n    refuel()\n    fuel = 7\n"]
+  ["燃料判斷","fuel = 5\nif at_station() and fuel < 7:\n    refuel()\n    fuel = 7\n"],
+  ["for + 字串","for ch in code:\n    word = word + ch\n"],
+  ["open_gate()","open_gate(word)\n"]
 ];
 $("chips").innerHTML=CHIPS.map(function(c,i){
   return '<button class="chip" data-i="'+i+'">'+escHtml(c[0])+"</button>";
@@ -3493,12 +3924,35 @@ function applyStepInner(step){
       toast(step.msg);
       return delay(activeMission>=6?130:360);
     }
+    case "gateOpen":{
+      view=after;renderHud();
+      toast("暗號正確，大門打開了！",2600);
+      spawnParticles(GATE6[0]+0.5,GATE6[1]+0.5,
+        ["#7bf1a8","#ffd166","#c9a7ff","#ffffff"],34,1.25,42);
+      var g0=anim.gate||0;
+      return tween(820,function(t){
+        var e=t<0.5?2*t*t:1-Math.pow(-2*t+2,2)/2;
+        anim.gate=g0+(1-g0)*e;
+      }).then(function(){anim.gate=1;renderHud();return delay(260);});
+    }
+    case "gateLocked":{
+      view=after;renderHud();anim.shake=0.45;
+      toast("暗號不對，大門沒有開",2600);
+      spawnParticles(GATE6[0]+0.5,GATE6[1]+0.5,["#9b6bff","#6c757d"],12,0.55,30);
+      return delay(680);
+    }
     case "print":{
       view=after;renderHud();
       return delay(300);
     }
     default:{ /* check / loop / assign / wait */
       view=after;renderHud();
+      if(activeMission===10){
+        /* 密碼破譯放慢節奏：看著明文字串一個字一個字長出來 */
+        var growing=step.type==="assign"&&step.vars&&typeof step.vars.word==="string"&&
+          step.vars.word.length>0&&step.msg.indexOf("word =")===0;
+        return delay(growing?620:step.type==="loop"?300:step.type==="wait"?220:240);
+      }
       return delay(activeMission>=6?(step.type==="wait"?70:45):(step.type==="wait"?400:150));
     }
   }
@@ -3553,6 +4007,7 @@ function checkObjectives(m,st,src){
   if(m.obj.kills&&st.kills<m.obj.kills)missing.push(m.isIntercept?"還有 "+(m.obj.kills-st.kills)+" 輛敵軍沒攔截":"敵人還沒擊敗");
   if(m.obj.collect&&st.collected<m.obj.collect)missing.push("核心還差 "+(m.obj.collect-st.collected)+" 個");
   if(m.obj.clears&&st.clears<m.obj.clears)missing.push(m.isMines?"地雷還沒清完（"+st.clears+" / "+m.obj.clears+"）":"障礙還沒清完");
+  if(m.obj.gate&&!st.gateOpen)missing.push("大門還沒打開（暗號不對，或還沒用 open_gate(word) 開門）");
   if(m.obj.escort){
     var arrived=(st.friendlies||[]).filter(function(t){return t.arrived&&t.hp>0;}).length;
     if(arrived<m.obj.escort)missing.push("補給車還沒全部抵達基地（"+arrived+" / "+m.obj.escort+"）");
@@ -3583,6 +4038,13 @@ function finishRun(finalState){
       0,"training","回新手練習場","再試一次");
     return;
   }
+  if(m.isCipher&&!finalState.gateOpen){
+    setLog('<span class="bad">大門沒有開。</span> '+(finalState.gateTried?
+      "你輸入的暗號是「"+escHtml(finalState.decoded||"（空的）")+"」，檢查每個字母是不是都往回移了 3 位，改好再按「執行」重跑！":
+      "還沒用 open_gate(word) 輸入暗號，解出明文後記得開門！"));
+    toast("大門沒有開，改好程式再重跑！",2800);
+    return;
+  }
   if(finalState.dead){
     if(m.isMines){
       setLog('<span class="bad">踩到太多地雷，裝甲車被炸壞了！</span> 照清單停在地雷前面，先 clear() 再開過去。');
@@ -3600,6 +4062,7 @@ function finishRun(finalState){
     else if(m.isEscort)escortDone=true;
     else if(m.isMines)minesDone=true;
     else if(m.isFuel)fuelDone=true;
+    else if(m.isCipher)cipherDone=true;
     else completed[activeMission]=true;
     renderPills();updateExplorePanel();
     var stars=1+(finalState.bumps===0?1:0)+(finalState.actions<=m.par+2?1:0);
@@ -3608,7 +4071,7 @@ function finishRun(finalState){
     setLog('<span class="good">任務完成！</span> 用了 '+finalState.actions+" 個動作"+
       (finalState.bumps?"，撞了 "+finalState.bumps+" 次":"，完全沒撞牆")+
       (truckDamaged?"，補給車有受損":"")+"。");
-    var fxAt=m.isIntercept?m.start:m.isEscort?BASE3:m.isMines?BASE4:m.isFuel?BASE5:m.goal;
+    var fxAt=m.isIntercept?m.start:m.isEscort?BASE3:m.isMines?BASE4:m.isFuel?BASE5:m.isCipher?GATE6:m.goal;
     spawnParticles(fxAt[0]+0.5,fxAt[1]+0.5,
       ["#ff7a59","#ffb703","#2fbf71","#4cc9f0","#ff8fab"],46,1.5,30);
     beep(659,0.14,"sine",0.06);
@@ -3629,7 +4092,11 @@ function finishRun(finalState){
         stars,"fuel","進入燃料補給 →","再玩一次");
     }else if(m.isFuel){
       showOverlay(true,"補給成功！",
-        "一路加滿油抵達基地，燃料還剩 "+finalState.fuel+" 格！你已經會用變數 fuel 記住油量、用 while + if 判斷什麼時候該加油，五張地圖全部征服！",
+        "一路加滿油抵達基地，燃料還剩 "+finalState.fuel+" 格！你已經會用變數 fuel 記住油量、用 while + if 判斷什麼時候該加油。第六張地圖「密碼破譯」解鎖：截獲敵軍密文，用 for 迴圈逐字解出開門暗號！",
+        stars,"cipher","進入密碼破譯 →","再玩一次");
+    }else if(m.isCipher){
+      showOverlay(true,"破譯成功！",
+        "密文 KHOOR 解出來是 HELLO，敵軍基地大門打開了！你已經會用 for ch in code: 逐字處理字串、用字串加法把明文一個字一個字接起來，六張地圖全部征服！",
         stars,"training","回新手練習場","再玩一次");
     }else{
       var allDone=completedCount()===WORLD_MISSIONS.length;
@@ -3676,6 +4143,7 @@ $("ovNext").addEventListener("click",function(){
   else if(overlayNextMode==="escort")enterEscort();
   else if(overlayNextMode==="mines")enterMines();
   else if(overlayNextMode==="fuel")enterFuel();
+  else if(overlayNextMode==="cipher")enterCipher();
   else if(overlayNextMode==="training")returnToTraining();
   else continueExploring();
 });
@@ -3694,6 +4162,10 @@ $("enterMinesBtn").addEventListener("click",function(){
 $("enterFuelBtn").addEventListener("click",function(){
   if(playing||stepping||queue)return;
   enterFuel();
+});
+$("enterCipherBtn").addEventListener("click",function(){
+  if(playing||stepping||queue)return;
+  enterCipher();
 });
 $("exploreBtn").addEventListener("click",continueExploring);
 
