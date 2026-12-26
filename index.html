@@ -1194,7 +1194,7 @@ function buildCipherMap(){
 /* ================= 第七張地圖：補給分類 =================
    完成密碼破譯後解鎖。補給倉庫區有三間倉庫並排——彈藥倉庫、醫療倉庫、
    燃料倉庫，前面堆著 9 箱混在一起的補給（彈藥箱、醫療箱、油桶各 3 箱，
-   每箱都有清楚的種類標示）。玩家先開到倉庫前的分類區，再用
+   每箱只用圖示標示種類（子彈／十字／油滴，不寫文字））。玩家先開到倉庫前的分類區，再用
    for box in boxes: 走訪清單，搭配 if / elif 判斷每個箱子的種類，
    用 to_ammo(box) / to_medical(box) / to_fuel(box) 送進對應的倉庫。
    送錯倉庫箱子會被退回原位並提示（計一次錯誤），全部正確分類完成任務，
@@ -1295,7 +1295,7 @@ function buildSortMap(){
 var MAP8={w:26,h:17};
 var RADAR_PAD=[8,8];        /* 雷達站前方掃描光圈 */
 var RADAR_STATION=[8,4];    /* 雷達站（碟形天線） */
-var RADAR_BOARD=[21,8];     /* 扇區招牌（扇區東側） */
+var RADAR_BOARD=[12,2];     /* 扇區招牌（雷達站右側） */
 var GRID_X=12,GRID_Y=6;     /* 5×5 扇區的西北角：c 往東、r 往南 */
 var GRID_ROWS=5,GRID_COLS=5;
 var RADAR_GRID=[
@@ -1350,8 +1350,9 @@ function buildRadarMap(){
   [[3,8],RADAR_PAD,RADAR_BOARD].forEach(function(cell){
     reserved[key(cell[0],cell[1])]=1;
   });
+  /* 招牌在雷達站右側，前方多清一排，樹木才不會擋住招牌下方的網格 */
   for(var bx=RADAR_BOARD[0]-1;bx<=RADAR_BOARD[0]+1;bx++)
-    for(var by=RADAR_BOARD[1]-1;by<=RADAR_BOARD[1]+1;by++)reserved[key(bx,by)]=1;
+    for(var by=RADAR_BOARD[1]-1;by<=RADAR_BOARD[1]+2;by++)reserved[key(bx,by)]=1;
   /* 雷達站本體與扇區格子都不能開進去，要停在光圈用程式掃描 */
   for(var wx=RADAR_STATION[0]-1;wx<=RADAR_STATION[0]+1;wx++)
     for(var wy=RADAR_STATION[1]-1;wy<=RADAR_STATION[1]+1;wy++)
@@ -6461,14 +6462,11 @@ function drawTile(x,y){
       ctx.lineWidth=scanned?2.2:1.5;ctx.stroke();
     }
     if(x===RADAR_PAD[0]&&y===RADAR_PAD[1]){
+      /* 雷達站前光圈：只畫光暈，不顯示文字標籤 */
       var rp=0.5+Math.sin(timeMs/380)*0.5;
       diamond(cx,cy,tileW*0.88,tileH*0.88);
       ctx.fillStyle="rgba(45,212,191,"+(0.26+rp*0.24)+")";ctx.fill();
       ctx.strokeStyle="#2dd4bf";ctx.lineWidth=2.8;ctx.stroke();
-      ctx.fillStyle="#d9fffa";
-      ctx.font="900 "+Math.round(tileW*0.22)+"px 'Noto Sans TC',sans-serif";
-      ctx.textAlign="center";ctx.textBaseline="middle";
-      ctx.fillText("雷達站",cx,cy+1);
     }
     if(x===RADAR.start[0]&&y===RADAR.start[1]){
       var sp5=0.5+Math.sin(timeMs/420)*0.5;
@@ -7623,7 +7621,7 @@ function drawKindIcon(kind,cx,cy,s,color){
     ctx.fillRect(cx-4.6*s,cy+7.5*s,9.2*s,2.4*s);
   }
 }
-/* 倉庫：寬版庫房 + 種類色屋頂 + 招牌（名稱與已收數量）+ 大門 */
+/* 倉庫：寬版庫房 + 種類色屋頂 + 招牌（種類圖示與已收數量，不寫名稱）+ 大門 */
 function drawWarehouse(wh){
   var c=project(wh.x+0.5,wh.y+0.5,0),cx=c[0],cy=c[1];
   var s=tileW/64;
@@ -7667,18 +7665,14 @@ function drawWarehouse(wh){
     ctx.strokeStyle="rgba(60,70,80,.5)";ctx.lineWidth=1.2;
     ctx.strokeRect(cx+off*tileW-7*s,cy-tileH*1.15,14*s,12*s);
   });
-  /* 招牌：圖示 + 名稱 + 已收數量，集滿變金框 */
-  var signW=tileW*1.9,signH=32*s,signY=cy-hgt-peak-19*s;
+  /* 招牌：只放種類圖示 + 已收數量（不寫倉庫名稱），集滿變金框 */
+  var signW=tileW*1.3,signH=34*s,signY=cy-hgt-peak-19*s;
   var pulse=flying?0.5+Math.sin(timeMs/160)*0.5:0;
   ctx.fillStyle=wh.color;
   roundRect(cx-signW/2,signY-signH/2,signW,signH,9*s);ctx.fill();
   ctx.strokeStyle=full?"#ffb703":"rgba(255,255,255,.9)";
   ctx.lineWidth=full?3.4:2.2+pulse*1.6;ctx.stroke();
-  drawKindIcon(wh.kind,cx-signW/2+17*s,signY,s*0.92,"#ffffff");
-  ctx.fillStyle="#ffffff";
-  ctx.font="900 "+Math.round(17*s)+"px 'Noto Sans TC',sans-serif";
-  ctx.textAlign="center";ctx.textBaseline="middle";
-  ctx.fillText(wh.label,cx+2*s,signY+1*s);
+  drawKindIcon(wh.kind,cx-signW/2+21*s,signY,s*1.2,"#ffffff");
   ctx.fillStyle="rgba(255,255,255,.92)";
   ctx.beginPath();ctx.arc(cx+signW/2-17*s,signY,12.5*s,0,7);ctx.fill();
   ctx.fillStyle=wh.dark;
@@ -7686,7 +7680,8 @@ function drawWarehouse(wh){
   ctx.fillText(full?"✓":stored+"/3",cx+signW/2-17*s,signY+1*s);
 }
 /* 補給箱：彈藥箱（軍綠＋子彈）、醫療箱（白＋紅十字）、油桶（橘＋油滴），
-   每箱正面都有種類文字標示。z 是飛行高度（像素）。 */
+   正面有種類圖示與文字標示；補給分類關傳 hideLabel，只留圖示、不寫文字。
+   z 是飛行高度（像素）。 */
 /* 數量標籤：箱子上方的小牌子（彈藥幾發／燃料幾公升），清點完變金框 */
 function drawAmountBadge(cx,cy,kind,amount,counted){
   if(amount===null||amount===undefined)return;
@@ -7714,7 +7709,7 @@ function drawAmountBadge(cx,cy,kind,amount,counted){
     ctx.stroke();
   }
 }
-function drawSupplyBoxAt(cx,cy,kind,z,highlight,amount,counted){
+function drawSupplyBoxAt(cx,cy,kind,z,highlight,amount,counted,hideLabel){
   var s=tileW/64,wh=warehouseOf(kind);
   cy=cy-(z||0);
   if(highlight){
@@ -7744,11 +7739,15 @@ function drawSupplyBoxAt(cx,cy,kind,z,highlight,amount,counted){
       ctx.beginPath();
       ctx.moveTo(cx-bw/2,cy-bh*fr);ctx.lineTo(cx+bw/2,cy-bh*fr);ctx.stroke();
     });
-    drawKindIcon(kind,cx,cy-bh*0.52,s*0.8,"#ffffff");
-    ctx.fillStyle="#ffffff";
-    ctx.font="900 "+Math.round(13.5*s)+"px 'Noto Sans TC',sans-serif";
-    ctx.textAlign="center";ctx.textBaseline="middle";
-    ctx.fillText("燃料",cx,cy-bh*0.16);
+    if(hideLabel){
+      drawKindIcon(kind,cx,cy-bh*0.42,s*1.15,"#ffffff");
+    }else{
+      drawKindIcon(kind,cx,cy-bh*0.52,s*0.8,"#ffffff");
+      ctx.fillStyle="#ffffff";
+      ctx.font="900 "+Math.round(13.5*s)+"px 'Noto Sans TC',sans-serif";
+      ctx.textAlign="center";ctx.textBaseline="middle";
+      ctx.fillText("燃料",cx,cy-bh*0.16);
+    }
     drawAmountBadge(cx,cy,kind,amount,counted);
     return;
   }
@@ -7767,11 +7766,15 @@ function drawSupplyBoxAt(cx,cy,kind,z,highlight,amount,counted){
     ctx.fillText("糧食",cx,cy-hgt*0.14);
   }else if(kind==="醫療"){
     drawCube(cx,cy,w2,hgt,"#ffffff","#eef3f1","#dbe6e2");
-    drawKindIcon(kind,cx,cy-hgt*0.62,s*1.05,"#d62839");
-    ctx.fillStyle="#0f6a5e";
-    ctx.font="900 "+Math.round(14*s)+"px 'Noto Sans TC',sans-serif";
-    ctx.textAlign="center";ctx.textBaseline="middle";
-    ctx.fillText("醫療",cx,cy-hgt*0.16);
+    if(hideLabel){
+      drawKindIcon(kind,cx,cy-hgt*0.40,s*1.35,"#d62839");
+    }else{
+      drawKindIcon(kind,cx,cy-hgt*0.62,s*1.05,"#d62839");
+      ctx.fillStyle="#0f6a5e";
+      ctx.font="900 "+Math.round(14*s)+"px 'Noto Sans TC',sans-serif";
+      ctx.textAlign="center";ctx.textBaseline="middle";
+      ctx.fillText("醫療",cx,cy-hgt*0.16);
+    }
   }else{
     drawCube(cx,cy,w2,hgt,"#7d8a58","#5d6b3f","#4c5834");
     ctx.strokeStyle="rgba(30,38,18,.55)";ctx.lineWidth=2;
@@ -7779,12 +7782,17 @@ function drawSupplyBoxAt(cx,cy,kind,z,highlight,amount,counted){
     ctx.moveTo(cx-w2/2+2,cy-hgt+2);ctx.lineTo(cx-2,cy+w2/4-2);
     ctx.moveTo(cx+w2/2-2,cy-hgt+2);ctx.lineTo(cx+2,cy+w2/4-2);
     ctx.stroke();
-    drawKindIcon(kind,cx-13*s,cy-hgt*0.48,s*0.85,"#ffd166");
-    drawKindIcon(kind,cx+13*s,cy-hgt*0.48,s*0.85,"#ffd166");
-    ctx.fillStyle="#ffffff";
-    ctx.font="900 "+Math.round(14*s)+"px 'Noto Sans TC',sans-serif";
-    ctx.textAlign="center";ctx.textBaseline="middle";
-    ctx.fillText("彈藥",cx,cy-hgt*0.14);
+    if(hideLabel){
+      drawKindIcon(kind,cx-14*s,cy-hgt*0.42,s*1.05,"#ffd166");
+      drawKindIcon(kind,cx+14*s,cy-hgt*0.42,s*1.05,"#ffd166");
+    }else{
+      drawKindIcon(kind,cx-13*s,cy-hgt*0.48,s*0.85,"#ffd166");
+      drawKindIcon(kind,cx+13*s,cy-hgt*0.48,s*0.85,"#ffd166");
+      ctx.fillStyle="#ffffff";
+      ctx.font="900 "+Math.round(14*s)+"px 'Noto Sans TC',sans-serif";
+      ctx.textAlign="center";ctx.textBaseline="middle";
+      ctx.fillText("彈藥",cx,cy-hgt*0.14);
+    }
   }
   if(wh&&highlight){
     ctx.strokeStyle="rgba(255,183,3,.9)";ctx.lineWidth=2;
@@ -7846,15 +7854,15 @@ function drawRadarStation(cx,cy){
     ctx.strokeStyle="rgba(10,20,35,.6)";ctx.lineWidth=1.4;
     ctx.strokeRect(cx+off*tileW-ww/2,cy-tileH*0.40-wh2/2,ww,wh2);
   });
-  /* 招牌 */
-  var signW=tileW*1.55,signH=30*s,signY=cy-tileH*1.18;
+  /* 招牌：放在房子右下方，不擋屋頂碟形天線與門窗 */
+  var signW=tileW*1.55,signH=30*s,signX=cx+tileW*0.66,signY=cy+tileH*0.62;
   ctx.fillStyle="#0e7c86";
-  roundRect(cx-signW/2,signY-signH/2,signW,signH,9*s);ctx.fill();
+  roundRect(signX-signW/2,signY-signH/2,signW,signH,9*s);ctx.fill();
   ctx.strokeStyle="#99f6e4";ctx.lineWidth=2.4;ctx.stroke();
   ctx.fillStyle="#ffffff";
   ctx.font="900 "+Math.round(17*s)+"px 'Noto Sans TC',sans-serif";
   ctx.textAlign="center";ctx.textBaseline="middle";
-  ctx.fillText("雷達站",cx,signY+1*s);
+  ctx.fillText("雷達站",signX,signY+1*s);
   /* 碟形天線：支架 + 左右擺動掃描的碟面 */
   var mastTop=cy-tileH*2.35;
   ctx.strokeStyle="#9fb6c9";ctx.lineWidth=4.5*s;ctx.lineCap="round";
@@ -7887,7 +7895,9 @@ function drawRadarStation(cx,cy){
 }
 /* 扇區招牌：進度 + 5×5 小格子（亮起＝掃描過、紅＝敵人、綠＝打掉了） */
 function drawRadarBoard(cx,cy){
-  var s=tileW/64,w=Math.max(118,tileW*2.05),h=86*s+24;
+  /* 框高由標題、副標、5 列網格與底部留白相加，網格不會跑出框外 */
+  var s=tileW/64,w=Math.max(108,tileW*2.05),cell=13*s;
+  var h=58*s+GRID_ROWS*cell+11*s;
   shadow(cx,cy+3,w*0.4);
   ctx.strokeStyle="#3d2f22";ctx.lineWidth=5*s;ctx.lineCap="round";
   [-0.36,0.36].forEach(function(off){
@@ -7904,7 +7914,7 @@ function drawRadarBoard(cx,cy){
   ctx.fillStyle="#eaf4ff";
   ctx.font="700 "+Math.round(13.5*s)+"px 'Noto Sans TC',sans-serif";
   ctx.fillText("已找出 "+(view.found||0)+" / 4 輛敵軍",cx,top+43*s);
-  var cell=13*s,gx=cx-cell*2.5,gy=top+58*s;
+  var gx=cx-cell*2.5,gy=top+58*s;
   for(var r=0;r<GRID_ROWS;r++)for(var c=0;c<GRID_COLS;c++){
     var foe=(view.radarEnemies||[]).filter(function(e){return e.r===r&&e.c===c;})[0];
     var scanned=view.scannedCells&&view.scannedCells[r+","+c];
@@ -11990,7 +12000,7 @@ function drawRadarGlow(){
     var isCur=view.currentCell&&view.currentCell[0]===r&&view.currentCell[1]===c;
     ctx.font=(isCur?"900 ":"700 ")+Math.round(tileW*(isCur?0.24:0.19))+"px 'JetBrains Mono',monospace";
     ctx.fillStyle=isCur?"#ffe066":scanned?"rgba(217,255,250,.95)":"rgba(148,197,255,.55)";
-    ctx.fillText(r+","+c,cc[0],cc[1]+tileH*0.30);
+    ctx.fillText(r+","+c,cc[0],cc[1]);   /* 座標標籤放在格子正中間 */
     if(isCur){
       var pulse=0.5+Math.sin(timeMs/240)*0.5;
       diamond(cc[0],cc[1],tileW*(0.98+pulse*0.05),tileH*(0.98+pulse*0.05));
@@ -12668,9 +12678,9 @@ function render(now){
         ctx.stroke();
       }
     }else if(en.kind==="supplyBox"){
-      drawSupplyBoxAt(c0[0],c0[1],en.o.box.kind,0,en.o.highlight);
+      drawSupplyBoxAt(c0[0],c0[1],en.o.box.kind,0,en.o.highlight,null,false,true);
     }else if(en.kind==="flyingBox"){
-      drawSupplyBoxAt(c0[0],c0[1],en.o.kind,en.o.z||0,false,en.o.amount,false);
+      drawSupplyBoxAt(c0[0],c0[1],en.o.kind,en.o.z||0,false,en.o.amount,false,currentMap==="sort");
     }else if(en.kind==="watchtower"){
       drawWatchtower(c0[0],c0[1]);
     }else if(en.kind==="identifyBoard"){
@@ -14952,69 +14962,97 @@ var CHIPS=[
   ["while 迴圈","while not at_goal():\n    move()\n"],
   ["for + 清單","mines = [3, 3, 3]\nfor d in mines:\n    move()\n"],
   ["refuel()","refuel()\n"],
-  ["燃料判斷","fuel = 5\nif at_station() and fuel < 7:\n    refuel()\n    fuel = 7\n"],
+  ["燃料判斷","if at_station() and fuel < 7:\n    #..\n"],
   ["for + 字串","for ch in code:\n    word = word + ch\n"],
   ["open_gate()","open_gate(word)\n"],
-  ["if / elif 分類","for box in boxes:\n    if box == \"彈藥\":\n        to_ammo(box)\n    elif box == \"醫療\":\n        to_medical(box)\n    elif box == \"燃料\":\n        to_fuel(box)\n"],
+  ["if / elif 分類","if box == \"彈藥\":\n    #..\nelif box == \"醫療\":\n    #..\nelif box == \"燃料\":\n    #..\n"],
   ["to_ammo()","to_ammo(box)\n"],
-  ["巢狀 for 掃描","for r in range(rows):\n    for c in range(cols):\n        scan(r, c)\n        if grid[r][c] == 1:\n            fire_at(r, c)\n"],
+  ["to_medical()","to_medical(box)\n"],
+  ["to_fuel()","to_fuel(box)\n"],
+  ["巢狀 for 掃描","for r in range(rows):\n    for c in range(cols):\n        #..\n"],
   ["fire_at()","fire_at(r, c)\n"],
-  ["for 累加","total_ammo = 0\ntotal_fuel = 0\nfor box in supplies:\n    if box[0] == \"彈藥\":\n        total_ammo = total_ammo + box[1]\n    elif box[0] == \"燃料\":\n        total_fuel = total_fuel + box[1]\n"],
+  ["if / elif 清點","if box[0] == \"彈藥\":\n    #..\nelif box[0] == \"燃料\":\n    #..\n"],
   ["report()","report(total_ammo, total_fuel)\n"],
-  ["if / elif 辨識","for v in vehicles:\n    distance = v[0]\n    speed = v[1]\n    if speed >= 50 and distance >= 600:\n        machine_gun(v)\n    elif speed <= 30 and distance <= 400:\n        armor_piercing(v)\n    else:\n        intercept(v)\n"],
+  ["if / elif 辨識","if speed >= 50 and distance >= 600:\n    #..\nelif speed <= 30 and distance <= 400:\n    #..\nelse:\n    #..\n"],
   ["intercept()","intercept(v)\n"],
-  ["break / continue 尋寶","cells = [0, 1, 2, 3, 4, 5, 6, 7]\nfor i in cells:\n    thing = check(i)\n    if thing == \"空地\":\n        continue\n    elif thing == \"補給\":\n        pick_up(i)\n    elif thing == \"寶藏\":\n        break\n"],
+  ["if / elif 尋寶","if thing == \"空地\":\n    #..\nelif thing == \"補給\":\n    #..\nelif thing == \"寶藏\":\n    #..\n"],
   ["check(i)","thing = check(i)\n"],
   ["pick_up(i)","pick_up(i)\n"],
   ["continue 跳過","continue\n"],
   ["break 停下","break\n"],
-  ["while + break 猜密碼","low = 1000\nhigh = 9999\nwhile True:\n    code = (low + high) // 2\n    result = try_code(code)\n    if result == \"正確\":\n        break\n    elif result == \"太大\":\n        high = code - 1\n    else:\n        low = code + 1\n"],
+  ["while True 猜密碼","while True:\n    #..\n"],
   ["try_code(code)","result = try_code(code)\n"],
-  ["while + 累加搬運","capacity = 100\ntotal = 0\nwhile total < capacity:\n    amount = carry()\n    total = total + amount\n"],
+  ["while 搬運","while total < capacity:\n    #..\n"],
   ["carry()","amount = carry()\n"],
-  ["for + if 巡邏","points = [0, 1, 2, 3, 4, 5]\nfor point in points:\n    enemy = check(point)\n    if enemy:\n        shoot(point)\n    else:\n        print(\"崗哨安全，繼續巡邏\")\n"],
+  ["if / else 巡邏","if enemy:\n    #..\nelse:\n    #..\n"],
   ["check(point)","enemy = check(point)\n"],
   ["shoot(point)","shoot(point)\n"],
-  ["for + continue 修橋","planks = [0, 1, 2, 3, 4, 5, 6, 7]\nfor plank in planks:\n    state = check(plank)\n    if state == \"爛掉\":\n        continue\n    repair(plank)\n"],
+  ["if / continue 修橋","if state == \"爛掉\":\n    #..\n"],
   ["check(plank)","state = check(plank)\n"],
   ["repair(plank)","repair(plank)\n"],
-  ["for + if/elif 配給","squads = [4, 12, 7, 3, 15, 9, 5, 10]\ntotal = 0\nfor squad in squads:\n    if squad <= 5:\n        amount = 10\n    elif squad <= 10:\n        amount = 20\n    else:\n        amount = 30\n    give(squad, amount)\n    total = total + amount\nreport(total)\n"],
+  ["if / elif 配給","if squad <= 5:\n    #..\nelif squad <= 10:\n    #..\nelse:\n    #..\n"],
   ["give(squad, amount)","give(squad, amount)\n"],
-  ["while + break 瞭望","while True:\n    thing = look()\n    if thing == \"敵軍\":\n        break\n    else:\n        print(\"還沒看到敵軍，繼續瞭望\")\n"],
+  ["while True 瞭望","while True:\n    #..\n"],
   ["look()","thing = look()\n"],
-  ["巢狀 for 掃雷","for r in range(4):\n    for c in range(4):\n        mine = check(r, c)\n        if mine:\n            defuse(r, c)\n        else:\n            mark_safe(r, c)\n"],
+  ["巢狀 for 掃雷","for r in range(4):\n    for c in range(4):\n        #..\n"],
   ["check(r, c)","mine = check(r, c)\n"],
   ["defuse(r, c)","defuse(r, c)\n"],
   ["mark_safe(r, c)","mark_safe(r, c)\n"],
-  ["for + if/elif 救護","patients = [\"輕傷\", \"重傷\", \"中度\", \"輕傷\", \"重傷\", \"中度\", \"輕傷\", \"重傷\"]\nsaved = 0\nfor patient in patients:\n    if patient == \"輕傷\":\n        bandage(patient)\n    elif patient == \"中度\":\n        treat(patient)\n    else:\n        send_hospital(patient)\n    saved = saved + 1\nreport(saved)\n"],
+  ["if / elif 救護","if patient == \"輕傷\":\n    #..\nelif patient == \"中度\":\n    #..\nelse:\n    #..\n"],
   ["bandage(patient)","bandage(patient)\n"],
   ["treat(patient)","treat(patient)\n"],
   ["send_hospital(patient)","send_hospital(patient)\n"],
-  ["while + break 信號","while True:\n    flash()\n    reply = check_reply()\n    if reply:\n        break\n    else:\n        print(\"友軍還沒回應，繼續發信號\")\n"],
+  ["while True 信號","while True:\n    #..\n"],
   ["flash()","flash()\n"],
   ["check_reply()","reply = check_reply()\n"],
-  ["for + if 車隊","cars = [0, 1, 2, 3, 4, 5]\nfor car in cars:\n    flat = check_tire(car)\n    if flat:\n        change_tire(car)\n    else:\n        go(car)\n"],
+  ["if / else 車隊","if flat:\n    #..\nelse:\n    #..\n"],
   ["check_tire(car)","flat = check_tire(car)\n"],
   ["change_tire(car)","change_tire(car)\n"],
   ["go(car)","go(car)\n"],
-  ["while + break 守夜","while True:\n    thing = detect()\n    if thing == \"天亮\":\n        break\n    elif thing == \"老鼠\":\n        chase(thing)\n    else:\n        print(\"不是老鼠，放行，繼續守夜\")\n"],
+  ["while True 守夜","while True:\n    #..\n"],
   ["detect()","thing = detect()\n"],
   ["chase(thing)","chase(thing)\n"],
-  ["for + if 接力","towers = [0, 1, 2]\nfor tower in towers:\n    send(tower)\n    ok = received(tower)\n    if not ok:\n        send(tower)\n        ok = received(tower)\n"],
+  ["if 重發接力","if not ok:\n    #..\n"],
   ["send(tower)","send(tower)\n"],
   ["received(tower)","ok = received(tower)\n"],
-  ["for + if 送信","letters = [0, 1, 2, 3, 4]\nfor letter in letters:\n    addr = address(letter)\n    if addr == \"紅哨站\":\n        deliver(letter, \"紅哨站\")\n    elif addr == \"藍哨站\":\n        deliver(letter, \"藍哨站\")\n    elif addr == \"綠哨站\":\n        deliver(letter, \"綠哨站\")\n    elif addr == \"黃哨站\":\n        deliver(letter, \"黃哨站\")\n    else:\n        deliver(letter, \"紫哨站\")\n"],
+  ["if / elif 送信","if addr == \"紅哨站\":\n    #..\nelif addr == \"藍哨站\":\n    #..\nelif addr == \"綠哨站\":\n    #..\nelif addr == \"黃哨站\":\n    #..\nelse:\n    #..\n"],
   ["address(letter)","addr = address(letter)\n"],
   ["deliver(letter, 哨站)","deliver(letter, \"紅哨站\")\n"],
-  ["while + break 集合","count = 0\nwhile True:\n    name = arrive()\n    count = count + 1\n    if count >= 10:\n        break\n    else:\n        print(\"還沒到齊，繼續點名\")\n"],
+  ["while True 集合","while True:\n    #..\n"],
   ["arrive()","name = arrive()\n"],
-  ["for + 累加裝箱","bullets = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]\ncount = 0\nboxes = 0\nfor bullet in bullets:\n    pack(bullet)\n    count = count + 1\n    if count == 4:\n        boxes = boxes + 1\n        count = 0\nprint(boxes)\n"],
-  ["pack(bullet)","pack(bullet)\n"]
+  ["if 裝滿封箱","if count == 4:\n    #..\n"],
+  ["pack(bullet)","pack(bullet)\n"],
+  ["for box in boxes","for box in boxes:\n    #..\n"],
+  ["for box in supplies","for box in supplies:\n    #..\n"],
+  ["for v in vehicles","for v in vehicles:\n    #..\n"],
+  ["machine_gun(v)","machine_gun(v)\n"],
+  ["armor_piercing(v)","armor_piercing(v)\n"],
+  ["for i in cells","for i in cells:\n    #..\n"],
+  ["scan(r, c)","scan(r, c)\n"],
+  ["if 找到敵人","if grid[r][c] == 1:\n    #..\n"],
+  ["for point in points","for point in points:\n    #..\n"],
+  ["for plank in planks","for plank in planks:\n    #..\n"],
+  ["for squad in squads","for squad in squads:\n    #..\n"],
+  ["report(total)","report(total)\n"],
+  ["for patient in patients","for patient in patients:\n    #..\n"],
+  ["report(saved)","report(saved)\n"],
+  ["for car in cars","for car in cars:\n    #..\n"],
+  ["for tower in towers","for tower in towers:\n    #..\n"],
+  ["for letter in letters","for letter in letters:\n    #..\n"],
+  ["for bullet in bullets","for bullet in bullets:\n    #..\n"],
+  ["if / else 掃雷","if mine:\n    #..\nelse:\n    #..\n"],
+  ["if / elif 猜密碼","if result == \"正確\":\n    #..\nelif result == \"太大\":\n    #..\nelse:\n    #..\n"],
+  ["if / else 瞭望","if thing == \"敵軍\":\n    #..\nelse:\n    #..\n"],
+  ["if 回應信號","if reply:\n    #..\n"],
+  ["if / elif 守夜","if thing == \"天亮\":\n    #..\nelif thing == \"老鼠\":\n    #..\nelse:\n    #..\n"],
+  ["if / else 集合","if count >= 10:\n    #..\nelse:\n    #..\n"]
 ];
 /* ===== 本關語法 / 本關指令表 =====
-   以前每一關都顯示全部 71 個語法按鈕和 65 條指令，右側很雜亂。
-   現在預設只顯示這一關用得到的（每關 3–7 個），需要時按「全部」才展開，
-   展開後也限高捲動，不會把面板撐爆。索引對應上方 CHIPS 與 HTML 指令表的順序。 */
+   以前每一關都顯示全部 97 個語法按鈕和 65 條指令，右側很雜亂。
+   現在預設只顯示這一關用得到的（每關 2–7 個），需要時按「全部」才展開，
+   展開後也限高捲動，不會把面板撐爆。索引對應上方 CHIPS 與 HTML 指令表的順序。
+   語法按鈕一顆只給一個骨架（迴圈／if-elif 條件，動作留 #..），指令各有自己的按鈕，
+   讓學生自己組合，不直接給整段答案（第 1–11 關的通用範例按鈕除外）。 */
 var MISSION_CHIPS=[
   [8,0],              /* 1 抵達補給站：for, move */
   [8,0,1,2],          /* 2 轉彎巡邏 */
@@ -15025,28 +15063,28 @@ var MISSION_CHIPS=[
   [10,9,3,4],         /* 7 攔截補給線 */
   [10,9,3,0],         /* 8 護送補給車 */
   [11,8,6,0],         /* 9 夜間掃雷 */
-  [13,10,12,0],       /* 10 燃料補給 */
+  [10,13,12,0],       /* 10 燃料補給 */
   [14,15,8,0],        /* 11 密碼破譯 */
-  [16,17,8,0],        /* 12 補給分類 */
-  [18,19,8,0],        /* 13 雷達掃描 */
-  [20,21,0],          /* 14 物資清點 */
-  [22,23,0],          /* 15 敵軍辨識 */
-  [24,25,26,27,28,0], /* 16 迷霧尋寶 */
-  [29,30,28,0],       /* 17 密碼門鎖 */
-  [31,32,0],          /* 18 彈藥搬運 */
-  [33,34,35,0],       /* 19 巡邏檢查 */
-  [36,37,38,27,0],    /* 20 橋面修復 */
-  [39,40,0],          /* 21 糧食配給 */
-  [41,42,28,0],       /* 22 瞭望警戒 */
-  [43,44,45,46,0],    /* 23 地雷排除 */
-  [47,48,49,50,0],    /* 24 醫療救護 */
-  [51,52,53,28,0],    /* 25 夜間信號 */
-  [54,55,56,57,0],    /* 26 補給車隊 */
-  [58,59,60,28,0],    /* 27 糧倉守衛 */
-  [61,62,63,0],       /* 28 信號接力 */
-  [64,65,66,0],       /* 29 通訊兵送信 */
-  [67,68,28,0],       /* 30 夜間集合 */
-  [69,70,0]           /* 31 彈藥裝箱 */
+  [73,16,17,18,19,0],  /* 12 補給分類 */
+  [20,79,80,21,8,0],  /* 13 雷達掃描 */
+  [74,22,23,0],       /* 14 物資清點 */
+  [75,24,76,77,25,0], /* 15 敵軍辨識 */
+  [78,26,27,28,29,30,0], /* 16 迷霧尋寶 */
+  [31,92,32,30,0],    /* 17 密碼門鎖 */
+  [33,34,0],          /* 18 彈藥搬運 */
+  [81,35,36,37,0],    /* 19 巡邏檢查 */
+  [82,38,39,40,29,0], /* 20 橋面修復 */
+  [83,41,42,84,0],    /* 21 糧食配給 */
+  [43,93,44,30,0],    /* 22 瞭望警戒 */
+  [45,46,91,47,48,0], /* 23 地雷排除 */
+  [85,49,50,51,52,86,0], /* 24 醫療救護 */
+  [53,94,54,55,30,0], /* 25 夜間信號 */
+  [87,56,57,58,59,0], /* 26 補給車隊 */
+  [60,95,61,62,30,0], /* 27 糧倉守衛 */
+  [88,63,64,65,0],    /* 28 信號接力 */
+  [89,66,67,68,0],    /* 29 通訊兵送信 */
+  [69,96,70,30,0],    /* 30 夜間集合 */
+  [90,71,72,0]        /* 31 彈藥裝箱 */
 ];
 var MISSION_CMDS=[
   [0,10],[0,1,2,10],[0,3,7,10],[0,4,6,9,10],[0,5,8,10],[0,1,2,3,4,5,7,8,9],
